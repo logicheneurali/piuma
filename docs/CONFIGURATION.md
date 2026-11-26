@@ -95,10 +95,19 @@ system `$XDG_CONFIG_DIRS/autostart` (default `/etc/xdg/autostart`) —
 following the freedesktop Autostart spec: `Hidden`,
 `X-GNOME-Autostart-enabled`, `OnlyShowIn`/`NotShowIn`, `TryExec`,
 `Path`, `Exec` field codes, and a user file overriding the system file
-with the same name. A program already running is never started twice,
-and piuma never launches itself. Absent (the default) the feature is
-dormant — nothing is scanned or spawned. The toggle lives in
-piuma-setup's *Panel Settings* card.
+with the same name. A program already running is never started twice —
+a running script counts too, even when its command line is
+`bash /path/script.sh` — and piuma never launches itself. The launch
+waits for the bar's first tick, when the tray watcher and the
+notification name are already on the bus: a tray app started here finds
+them, and the entries go out about 120 ms apart instead of in one
+burst. An entry with `Terminal=true` (a TUI application) runs inside a
+terminal emulator: `$TERMINAL` when the session sets it, otherwise the
+first of `kitty`, `foot`, `alacritty`, `konsole`, `xterm` found on
+`$PATH`. A program that dies right after the spawn (a missing binary
+exits 127 at once) is reported in the bar's OSD card. Absent (the
+default) the feature is dormant — nothing is scanned or spawned. The
+toggle lives in piuma-setup's *Panel Settings* card.
 
 `panel.theme_mode: "light"` generates the light variant of the bar and
 of every theme below; absent (or `"dark"`) keeps the historic dark one.

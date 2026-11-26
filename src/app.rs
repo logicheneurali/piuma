@@ -133,7 +133,10 @@ pub(crate) fn run() -> Result<(), iced_exwlshell::Error> {
                 );
             }
         }
-        autostart::spawn(pruned);
+        // The launch itself waits for the bar's first tick: iced has
+        // claimed the tray watcher and the notification name by then, so
+        // a tray app started here always finds them.
+        autostart::defer(pruned);
     }
 
     // The active theme lives in its own file (`~/.config/piuma/theme.json`)

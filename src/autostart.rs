@@ -12,6 +12,7 @@ use std::ffi::OsString;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 /// A parsed `.desktop` autostart entry (only the spec keys piuma honours).
 #[derive(Debug, Default, Clone)]
@@ -34,19 +35,55 @@ struct Entry {
     not_show_in: Option<Vec<String>>,
     /// `TryExec=`: the program must exist for the entry to run.
     try_exec: Option<String>,
+    /// `Terminal=true`: the application must run inside a terminal
+    /// emulator (a TUI); the launcher wraps its `Exec` in one.
+    terminal: bool,
     /// `Name=`: human-readable label (the setup editor's list, roadmap2
     /// #2); `None` when the file carries none.
     label: Option<String>,
 }
 
-/// Launch every eligible autostart entry on a background thread so the
-/// bar's startup never waits for the spawned applications; `disabled`
-/// is the config's own per-app selection (file names piuma must not
-/// start — `panel.autostart_disabled`).
-pub fn spawn(disabled: Vec<String>) {
+/// Gap between two launches: the apps' own D-Bus and host setups then
+/// start one at a time instead of in one burst.
+const LAUNCH_GAP: Duration = Duration::from_millis(120);
+
+/// A child that exits this fast never really started (a missing binary
+/// exits 127 at once): report it rather than calling it launched.
+const QUICK_EXIT: Duration = Duration::from_millis(900);
+
+/// The pruned selection waiting for the bar's first tick: by then iced
+/// has claimed the tray watcher and the notification name, so an app
+/// that registers with either finds them ready.
+static PENDING: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
+
+/// Programs that died right after the spawn, drained by the tick that
+/// shows the OSD.
+static FAILURES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Keep the config's selection (`panel.autostart_disabled`) until the
+/// bar asks for the launch.
+pub fn defer(disabled: Vec<String>) {
+    if let Ok(mut slot) = PENDING.lock() {
+        *slot = Some(disabled);
+    }
+}
+
+/// Launch every eligible autostart entry on a background thread (the
+/// first tick calls this); a no-op after the first time.
+pub fn launch_pending() {
+    let disabled = PENDING.lock().ok().and_then(|mut slot| slot.take());
+    let Some(disabled) = disabled else { return };
     let _ = std::thread::Builder::new()
         .name("piuma-autostart".to_string())
         .spawn(move || run(disabled));
+}
+
+/// The programs that failed to start, once: the caller shows them.
+pub fn take_failures() -> Vec<String> {
+    FAILURES
+        .lock()
+        .map(|mut list| std::mem::take(&mut *list))
+        .unwrap_or_default()
 }
 
 /// Autostart thread: merge both directories, apply the spec filters and
@@ -55,6 +92,7 @@ pub fn spawn(disabled: Vec<String>) {
 /// the live files first (see [`prune_disabled`]).
 fn run(disabled: Vec<String>) {
     let desktop = current_desktop();
+    let mut launched_any = false;
     for entry in collect() {
         if !should_run(&entry, &desktop) {
             continue;
@@ -77,7 +115,11 @@ fn run(disabled: Vec<String>) {
             eprintln!("[piuma] autostart: {program} already running, skipping");
             continue;
         }
+        if launched_any {
+            std::thread::sleep(LAUNCH_GAP);
+        }
         launch(&entry, &program);
+        launched_any = true;
     }
 }
 
@@ -215,6 +257,7 @@ fn parse_entry(text: &str) -> Entry {
             "OnlyShowIn" => entry.only_show_in = Some(split_list(value)),
             "NotShowIn" => entry.not_show_in = Some(split_list(value)),
             "TryExec" => entry.try_exec = Some(value.trim().to_string()),
+            "Terminal" => entry.terminal = value.trim() == "true",
             "Name" => entry.label = Some(value.trim().to_string()),
             _ => {}
         }
@@ -361,8 +404,27 @@ fn is_self(program: &str) -> bool {
     matches!((&exe_name, &prog_name), (Some(a), Some(b)) if a == b)
 }
 
-/// "se non già in esecuzione": scan OUR processes for one whose first
-/// argument has the same name as `program`. `/proc` sees the whole
+/// Whether a `/proc/<pid>/cmdline` names `want`: the first argument, or
+/// any argument that is a path — the latter catches scripts and wrappers
+/// (`bash /path/script.sh`) whose first token is the interpreter.
+fn cmdline_matches(cmdline: &[u8], want: &str) -> bool {
+    cmdline
+        .split(|byte| *byte == 0)
+        .filter(|token| !token.is_empty())
+        .enumerate()
+        .any(|(index, token)| {
+            let token = String::from_utf8_lossy(token);
+            if index > 0 && !token.contains('/') {
+                return false;
+            }
+            Path::new(token.as_ref())
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy() == want)
+        })
+}
+
+/// "se non già in esecuzione": scan OUR processes for one whose
+/// command line names `program`. `/proc` sees the whole
 /// system, so the uid filter matters: a root service (or anything else
 /// of another user) is never "the app already running" for this
 /// session's autostart.
@@ -388,14 +450,7 @@ fn already_running(program: &str) -> bool {
             }
         }
         let Ok(cmdline) = std::fs::read(entry.path().join("cmdline")) else { continue };
-        let Some(first) = cmdline.split(|b| *b == 0).next().filter(|s| !s.is_empty()) else {
-            continue;
-        };
-        let first = String::from_utf8_lossy(first);
-        if Path::new(first.as_ref())
-            .file_name()
-            .is_some_and(|n| n.to_string_lossy() == want.as_str())
-        {
+        if cmdline_matches(&cmdline, want.as_str()) {
             return true;
         }
     }
@@ -404,17 +459,62 @@ fn already_running(program: &str) -> bool {
 
 /// Spawn the entry's `Exec` through `sh -c` (background, fire-and-forget),
 /// honouring `Path=` as the working directory.
+/// The terminal emulator for `Terminal=true` entries: `$TERMINAL` when
+/// the session sets one, else the first of the common ones on `$PATH`.
+fn terminal_program() -> Option<String> {
+    if let Some(terminal) = std::env::var("TERMINAL")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+    {
+        return Some(terminal);
+    }
+    ["kitty", "foot", "alacritty", "konsole", "xterm"]
+        .into_iter()
+        .find(|program| exists(program))
+        .map(str::to_string)
+}
+
 fn launch(entry: &Entry, program: &str) {
-    let mut cmd = Command::new("sh");
-    cmd.args(["-c", &entry.exec]);
+    let mut cmd = if entry.terminal {
+        let Some(terminal) = terminal_program() else {
+            eprintln!("[piuma] autostart: {program} needs a terminal, none found");
+            if let Ok(mut list) = FAILURES.lock() {
+                list.push(program.to_string());
+            }
+            return;
+        };
+        let mut cmd = Command::new(terminal);
+        cmd.args(["-e", "sh", "-c", entry.exec.as_str()]);
+        cmd
+    } else {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", &entry.exec]);
+        cmd
+    };
     if let Some(dir) = &entry.path {
         cmd.current_dir(dir);
     }
     match cmd.spawn() {
         Ok(mut child) => {
             eprintln!("[piuma] autostart: started {program}");
+            let program = program.to_string();
             std::thread::spawn(move || {
-                let _ = child.wait();
+                let started = Instant::now();
+                let status = child.wait();
+                let quick_failure = started.elapsed() < QUICK_EXIT
+                    && !status.as_ref().is_ok_and(|status| status.success());
+                if quick_failure {
+                    eprintln!(
+                        "[piuma] autostart: {program} exited at once ({})",
+                        match &status {
+                            Ok(status) => status.to_string(),
+                            Err(err) => err.to_string(),
+                        }
+                    );
+                    if let Ok(mut list) = FAILURES.lock() {
+                        list.push(program);
+                    }
+                }
             });
         }
         Err(err) => eprintln!("[piuma] autostart: failed to start {program}: {err}"),
@@ -506,6 +606,26 @@ pub mod editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `Terminal=true` is the TUI flag the launcher wraps in a terminal.
+    #[test]
+    fn terminal_entries_parse() {
+        let entry = parse("[Desktop Entry]\nExec=htop\nTerminal=true\n").expect("entry");
+        assert!(entry.terminal);
+        let entry = parse("[Desktop Entry]\nExec=htop\n").expect("entry");
+        assert!(!entry.terminal);
+    }
+
+    /// A running script is named by its path argument
+    /// (`bash /path/script.sh`), not by the interpreter in front of it.
+    #[test]
+    fn cmdline_match_sees_scripts_and_paths() {
+        assert!(cmdline_matches(b"/usr/bin/foo\0--flag\0", "foo"));
+        assert!(cmdline_matches(b"/usr/bin/bash\0/home/me/x.sh\0", "x.sh"));
+        assert!(!cmdline_matches(b"/usr/bin/bash\0x.sh\0", "x.sh"));
+        assert!(!cmdline_matches(b"/usr/bin/grep\0foo\0", "foo"));
+        assert!(!cmdline_matches(b"", "foo"));
+    }
 
     /// Field codes vanish from `Exec` and quoting keeps `program_of` right.
     #[test]

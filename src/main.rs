@@ -499,6 +499,17 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
             if let Some(text) = reload_toast {
                 cmds.push(osd::toast(panel, &text));
             }
+            // Freedesktop autostart: the launch waits for this first tick
+            // (the tray watcher and the notification name are up by now);
+            // an app that died at once is reported in the OSD.
+            autostart::launch_pending();
+            let failed = autostart::take_failures();
+            if !failed.is_empty() {
+                cmds.push(osd::toast(
+                    panel,
+                    &format!("Autostart failed: {}", failed.join(", ")),
+                ));
+            }
             // With multiple layer surfaces the runtime routes actions by
             // surface id: target the bar explicitly. Its id is captured on
             // the first render, which always precedes this Tick (the guard
