@@ -881,6 +881,43 @@ fn screensaver_tweaks_roundtrip() {
     assert!(config::validate_config(&parsed).is_empty());
 }
 
+/// The video-dim block: first touch seeds the bar's defaults (off, 2
+/// minutes, 60%), the values round-trip clamped, and the saved shape
+/// parses back into the bar's own config.
+#[test]
+fn video_dim_tweaks_roundtrip() {
+    let mut s = test_state();
+    let json: JsonValue = serde_json::from_str(&s.serialize().unwrap()).unwrap();
+    assert!(json["panel"].get("tweaks").is_none(), "absent until touched");
+
+    let _ = update(&mut s, Message::VideoDimEnabled(true));
+    let parsed: config::Config = serde_json::from_str(&s.serialize().unwrap()).unwrap();
+    assert_eq!(
+        parsed
+            .panel
+            .tweaks
+            .as_ref()
+            .and_then(|t| t.video_dim.as_ref())
+            .map(|v| (v.enabled, v.minutes)),
+        Some((true, 2)),
+        "first touch seeds the bar's defaults"
+    );
+
+    let _ = update(&mut s, Message::VideoDimMinutesChanged(99));
+    let _ = update(&mut s, Message::VideoDimStrengthChanged(1000));
+    let parsed: config::Config = serde_json::from_str(&s.serialize().unwrap()).unwrap();
+    let dim = parsed
+        .panel
+        .tweaks
+        .as_ref()
+        .and_then(|t| t.video_dim.as_ref())
+        .expect("the block must reach the bar");
+    assert!(dim.enabled);
+    assert_eq!(dim.minutes, 15, "clamped to the bar's range");
+    assert_eq!(dim.strength, 1.0);
+    assert!(config::validate_config(&parsed).is_empty());
+}
+
 /// Glass: first touch seeds the bar's defaults, the opacity round-trips
 /// as 0.05..1.0 and parses back into the bar.
 #[test]

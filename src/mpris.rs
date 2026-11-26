@@ -159,6 +159,28 @@ fn any_playing_in(players: &[Player]) -> bool {
     players.iter().any(|player| player.status == "Playing")
 }
 
+/// The process behind a playing player, when the session bus can tell:
+/// the video dim matches it against the compositor's windows (MPRIS has
+/// no window property, only the bus name).
+pub(crate) fn playing_pid() -> Option<u32> {
+    let player = selected()?;
+    if player.status != "Playing" {
+        return None;
+    }
+    let conn = crate::tray::action_connection()?;
+    let bus = Proxy::new(
+        conn,
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+    )
+    .ok()?;
+    let reply = bus
+        .call_method("GetConnectionUnixProcessID", &(player.bus.as_str(),))
+        .ok()?;
+    reply.body().deserialize::<u32>().ok()
+}
+
 pub(crate) fn play_pause() {
     call("PlayPause", |_| true);
 }

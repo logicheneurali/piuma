@@ -297,6 +297,10 @@ pub struct TweaksConfig {
     /// `minutes` of inactivity, dismissed by any input.
     #[serde(default)]
     pub screensaver: Option<ScreensaverConfig>,
+    /// The video dim: after the idle delay, everything but a playing
+    /// video's window fades to black.
+    #[serde(default)]
+    pub video_dim: Option<VideoDimConfig>,
     /// Frosted glass: blur behind the bar and its popups, with the bar's
     /// background alpha lowered so the blur shows.
     #[serde(default)]
@@ -334,6 +338,29 @@ fn default_screensaver_minutes() -> u32 {
     10
 }
 
+/// `panel.tweaks.video_dim`: after the idle delay, dim the whole screen
+/// except a playing video's window. Any input, the video stopping or its
+/// window closing lifts it.
+#[derive(Deserialize, serde::Serialize, Clone)]
+pub struct VideoDimConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Idle minutes before the dim (1..=15).
+    #[serde(default = "default_video_dim_minutes")]
+    pub minutes: u32,
+    /// The overlay's black alpha (0.05..=1.0).
+    #[serde(default = "default_video_dim_strength")]
+    pub strength: f32,
+}
+
+fn default_video_dim_minutes() -> u32 {
+    2
+}
+
+fn default_video_dim_strength() -> f32 {
+    0.6
+}
+
 impl Config {
     /// The bar background's alpha while the glass tweak is on, else
     /// `None`.
@@ -354,6 +381,16 @@ impl Config {
             .and_then(|t| t.screensaver.as_ref())
             .filter(|s| s.enabled)
             .map(|s| s.minutes.clamp(1, 120))
+    }
+
+    /// The video dim is on: `(idle minutes, dim strength)`.
+    pub fn video_dim(&self) -> Option<(u32, f32)> {
+        self.panel
+            .tweaks
+            .as_ref()
+            .and_then(|t| t.video_dim.as_ref())
+            .filter(|v| v.enabled)
+            .map(|v| (v.minutes.clamp(1, 15), v.strength.clamp(0.05, 1.0)))
     }
 }
 
@@ -1255,6 +1292,22 @@ pub fn validate_config(cfg: &Config) -> Vec<ConfigError> {
             1,
             120,
         );
+    }
+
+    if let Some(v) = p.tweaks.as_ref().and_then(|t| t.video_dim.as_ref()) {
+        err_range_u32(
+            &mut errors,
+            "panel.tweaks.video_dim.minutes",
+            Some(v.minutes),
+            1,
+            15,
+        );
+        if !(0.05..=1.0).contains(&v.strength) {
+            errors.push(ConfigError {
+                path: "panel.tweaks.video_dim.strength".to_string(),
+                message: format!("{}: expected 0.05..=1", v.strength),
+            });
+        }
     }
 
     if let Some(d) = &p.sensor_defaults {
@@ -2248,6 +2301,7 @@ mod tests {
                 enabled: true,
                 minutes: 0,
             }),
+            video_dim: None,
             glass: None,
         });
         assert!(
@@ -2263,6 +2317,44 @@ mod tests {
             minutes: 30,
         });
         assert_eq!(cfg.screensaver(), None, "disabled means off");
+    }
+
+    /// The video-dim block: absent fields take the bar's defaults (off,
+    /// 2 minutes, 60%), the range validates, and the runtime helper
+    /// clamps a hand-edited value instead of trusting it.
+    #[test]
+    fn video_dim_tweaks_parse_validate_and_clamp() {
+        let cfg = default_config();
+        assert_eq!(cfg.video_dim(), None, "absent block: no dim");
+
+        let parsed: Config = serde_json::from_str(
+            r#"{"panel":{"sections":[],"tweaks":{"video_dim":{"enabled":true}}}}"#,
+        )
+        .expect("video_dim must parse");
+        let dim = parsed
+            .panel
+            .tweaks
+            .as_ref()
+            .and_then(|t| t.video_dim.as_ref())
+            .expect("video_dim");
+        assert!(dim.enabled);
+        assert_eq!((dim.minutes, dim.strength), (2, 0.6));
+        assert_eq!(parsed.video_dim(), Some((2, 0.6)));
+        assert!(validate_config(&parsed).is_empty());
+
+        let bad: Config = serde_json::from_str(
+            r#"{"panel":{"sections":[],"tweaks":{"video_dim":{"enabled":true,"minutes":20,"strength":1.5}}}}"#,
+        )
+        .unwrap();
+        let errors = validate_config(&bad);
+        let paths: Vec<&str> = errors.iter().map(|e| e.path.as_str()).collect();
+        assert!(paths.contains(&"panel.tweaks.video_dim.minutes"));
+        assert!(paths.contains(&"panel.tweaks.video_dim.strength"));
+        assert_eq!(bad.video_dim(), Some((15, 1.0)), "the runtime clamps it");
+
+        let mut off = bad;
+        off.panel.tweaks.as_mut().unwrap().video_dim.as_mut().unwrap().enabled = false;
+        assert_eq!(off.video_dim(), None, "disabled means off");
     }
 
     /// The shadow block: absent fields take Hyprland's own defaults, and

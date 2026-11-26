@@ -327,6 +327,22 @@ pub(crate) struct Panel {
     pub(crate) screensaver_prompt_open: bool,
     /// The `caffeine` sensors' state: while on, the idle lock stays away.
     pub(crate) caffeine: bool,
+    /// The video-dim surfaces, one per output, keyed by output name:
+    /// empty while the dim is down.
+    pub(crate) video_dim: Vec<(String, iced::window::Id)>,
+    /// Whether the dim is up (the idle event only starts the lookup).
+    pub(crate) video_dim_on: bool,
+    /// Idle fired and the video is still being looked for: retried every
+    /// minute until it appears or input clears it.
+    pub(crate) video_dim_wait: bool,
+    /// Next lookup while `video_dim_wait`.
+    pub(crate) video_dim_retry: Option<Instant>,
+    /// The player window's global rect `(x, y, w, h)` the hole follows.
+    pub(crate) video_dim_rect: Option<(i32, i32, i32, i32)>,
+    /// Output name → layout origin, captured when the surfaces open.
+    pub(crate) video_dim_origins: Vec<(String, i32, i32)>,
+    /// When the dim opened: the fade clock.
+    pub(crate) video_dim_start: Option<Instant>,
     /// The extra bar surfaces (panel 2 and later) with their own anchor:
     /// the same window→layout mapping the daemon keeps, reachable from
     /// the tick.

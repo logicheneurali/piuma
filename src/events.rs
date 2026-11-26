@@ -4,7 +4,7 @@
 
 use iced::{event, time, Subscription};
 
-use crate::{config, effects, idle, notifications, popup_anim, screensaver, tray, window_menu, App, Message};
+use crate::{config, effects, idle, notifications, popup_anim, screensaver, tray, video_dim, window_menu, App, Message};
 
 pub(crate) fn subscription(app: &App) -> Subscription<Message> {
     let panel = &app.state;
@@ -64,6 +64,15 @@ pub(crate) fn subscription(app: &App) -> Subscription<Message> {
     let saver_frames = panel
         .screensaver_on
         .then(|| time::every(screensaver::FRAME).map(|_| Message::ScreensaverFrame));
+    // The video dim: its idle notification exists only while the tweak
+    // is on (disabled = no thread, no wake), its fade frames only while
+    // the fade runs.
+    let dim_idle = panel
+        .config
+        .video_dim()
+        .map(|(minutes, _)| idle::video_dim_subscription(minutes));
+    let dim_frames = video_dim::fading(panel)
+        .then(|| time::every(video_dim::FRAME).map(|_| Message::VideoDimFrame));
     Subscription::batch(
         [
             time::every(std::time::Duration::from_secs(1)).map(|_| Message::Tick),
@@ -80,7 +89,9 @@ pub(crate) fn subscription(app: &App) -> Subscription<Message> {
         .chain(saver_idle)
         .chain(saver_signal)
         .chain(saver_shell)
-        .chain(saver_frames),
+        .chain(saver_frames)
+        .chain(dim_idle)
+        .chain(dim_frames),
     )
 }
 

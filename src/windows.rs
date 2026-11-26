@@ -56,6 +56,9 @@ pub fn set_icon_target(size: u16) {
 pub struct WinRow {
     /// Hyprland's address (`0x…`): the dispatches' target.
     pub address: String,
+    /// The client's process (`pid` in `clients -j`, 0 when absent): the
+    /// video dim matches a playing stream to its window with it.
+    pub pid: u32,
     /// WM_CLASS as the app sets it — the icon lookup key.
     pub class: String,
     pub title: String,
@@ -149,6 +152,7 @@ pub(crate) fn parse_clients(json: &str) -> Vec<WinRow> {
             let address = sanitize_address(c.get("address")?.as_str()?);
             Some(WinRow {
                 address,
+                pid: c.get("pid").and_then(|p| p.as_u64()).unwrap_or(0) as u32,
                 class: c
                     .get("class")
                     .and_then(|v| v.as_str())
@@ -199,6 +203,39 @@ fn at_size(c: &serde_json::Value, i: usize) -> i32 {
         .and_then(|a| a.get(i))
         .and_then(|v| v.as_i64())
         .unwrap_or(0) as i32
+}
+
+/// The window behind a playing stream: the pid is exact; without one the
+/// player's reported names must name the window class (mpv reports its
+/// name but no process id). Only a visible window counts — a video on
+/// another workspace is not on screen — and the focused one wins over its
+/// siblings (a browser with several windows).
+pub(crate) fn find_player<'a>(
+    rows: &'a [WinRow],
+    pid: Option<u32>,
+    names: &[String],
+) -> Option<&'a WinRow> {
+    let same_owner = |row: &WinRow| match pid.filter(|pid| *pid != 0) {
+        Some(pid) => row.pid == pid,
+        None => names
+            .iter()
+            .any(|name| same_window_class(&row.class, name)),
+    };
+    rows.iter()
+        .filter(|row| row.visible && same_owner(row))
+        .min_by_key(|row| u8::from(!row.focused))
+}
+
+/// Loose class match: case-insensitive, and the separators players put
+/// in their names (`Google Chrome`, `google-chrome`) count as equal.
+fn same_window_class(class: &str, name: &str) -> bool {
+    fn key(text: &str) -> String {
+        text.chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .map(|c| c.to_ascii_lowercase())
+            .collect()
+    }
+    !class.is_empty() && key(class) == key(name)
 }
 
 /// Workspace order (numeric names first, in numeric order — "2" before
@@ -598,11 +635,55 @@ mod tests {
         assert!(!bare[0].focused, "an absent history means not focused");
     }
 
+    fn player_row(class: &str, pid: u32, visible: bool, focused: bool) -> WinRow {
+        WinRow {
+            address: "0x1".into(),
+            pid,
+            class: class.into(),
+            title: String::new(),
+            workspace: "1".into(),
+            focused,
+            x: 10,
+            y: 20,
+            w: 300,
+            h: 200,
+            floating: true,
+            fullscreen: false,
+            visible,
+            pinned: false,
+        }
+    }
+
+    /// The dim finds the player's window by pid first, by class name
+    /// without one, prefers the focused sibling, and skips windows that
+    /// are not on screen.
+    #[test]
+    fn find_player_matches_by_pid_or_name_and_prefers_the_focused_window() {
+        let rows = vec![
+            player_row("google-chrome", 7, true, false),
+            player_row("google-chrome", 7, true, true),
+            player_row("firefox", 9, false, false),
+        ];
+        let focused = find_player(&rows, Some(7), &[]).expect("pid match");
+        assert!(focused.focused, "the focused sibling wins");
+        assert!(find_player(&rows, Some(9), &[]).is_none(), "not visible");
+        assert!(
+            find_player(&rows, None, &["google chrome".to_string()]).is_some(),
+            "name match ignores the separator"
+        );
+        assert!(find_player(&rows, None, &["mpv".to_string()]).is_none());
+        assert!(
+            find_player(&rows, Some(0), &["Firefox".to_string()]).is_none(),
+            "an invisible window never dims"
+        );
+    }
+
     #[test]
     fn sort_rows_orders_by_numeric_workspace_then_title() {
         let mut rows = parse_clients(CLIENTS);
         rows.push(WinRow {
             address: "0x1".into(),
+            pid: 0,
             class: "c".into(),
             title: "apple".into(),
             workspace: "2".into(),

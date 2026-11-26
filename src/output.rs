@@ -61,6 +61,35 @@ pub(crate) fn monitor_names_json(json: &str) -> Vec<String> {
         .collect()
 }
 
+/// `(name, x, y)` of every monitor: the video dim translates the player
+/// window's global rect into each output's own coordinates (layer-shell
+/// surfaces are per output).
+pub(crate) fn monitor_origins() -> Vec<(String, i32, i32)> {
+    std::process::Command::new("hyprctl")
+        .args(["monitors", "-j"])
+        .output()
+        .ok()
+        .map(|out| monitor_origins_in(&String::from_utf8_lossy(&out.stdout)))
+        .unwrap_or_default()
+}
+
+/// [`monitor_origins`] without I/O; anything unparseable yields none.
+pub(crate) fn monitor_origins_in(json: &str) -> Vec<(String, i32, i32)> {
+    let Ok(monitors) = serde_json::from_str::<Vec<serde_json::Value>>(json) else {
+        return Vec::new();
+    };
+    monitors
+        .iter()
+        .filter_map(|m| {
+            Some((
+                m.get("name")?.as_str()?.to_string(),
+                m.get("x")?.as_i64()? as i32,
+                m.get("y")?.as_i64()? as i32,
+            ))
+        })
+        .collect()
+}
+
 /// The focused output — the bar's own, since Hyprland focuses the
 /// monitor under the cursor and everything cursor-driven (graph popup,
 /// tray menu, notification cards) belongs there — as `(name, x, y)`

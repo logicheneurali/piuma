@@ -747,6 +747,7 @@ mod tests {
     fn row(address: &str, class: &str, title: &str, ws: &str, floating: bool) -> WinRow {
         WinRow {
             address: address.to_string(),
+            pid: 0,
             class: class.to_string(),
             title: title.to_string(),
             workspace: ws.to_string(),

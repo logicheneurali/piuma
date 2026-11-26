@@ -23,12 +23,13 @@ use wayland_protocols::ext::idle_notify::v1::client::ext_idle_notifier_v1::ExtId
 
 use crate::Message;
 
-/// Which component a notification feeds: the screensaver (minutes) or
-/// the window menu's idle hide (seconds).
+/// Which component a notification feeds: the screensaver (minutes), the
+/// window menu's idle hide (seconds) or the video dim (minutes).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Kind {
     Screensaver,
     WindowMenu,
+    VideoDim,
 }
 
 /// One idle subscription, keyed on the timeout: a reload that changes
@@ -37,6 +38,14 @@ enum Kind {
 pub(crate) fn subscription(minutes: u32) -> Subscription<Message> {
     let timeout = minutes.clamp(1, 120) * 60_000;
     subscribe(timeout, Kind::Screensaver)
+}
+
+/// The video dim's threshold: `minutes` after the last input it reports
+/// `VideoDimIdle(true)` (the app still has to see a playing video), and
+/// `false` on the next input.
+pub(crate) fn video_dim_subscription(minutes: u32) -> Subscription<Message> {
+    let timeout = minutes.clamp(1, 15) * 60_000;
+    subscribe(timeout, Kind::VideoDim)
 }
 
 /// The window menu's threshold: `seconds` after the last input it
@@ -173,6 +182,7 @@ fn listen(mut sender: Sender<Message>, timeout: u32, kind: Kind) {
             let message = match kind {
                 Kind::Screensaver => Message::Idle(state.idled),
                 Kind::WindowMenu => Message::WindowMenuIdle(state.idled),
+                Kind::VideoDim => Message::VideoDimIdle(state.idled),
             };
             if sender.try_send(message).is_err() {
                 return;

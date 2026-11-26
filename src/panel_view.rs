@@ -25,7 +25,8 @@ use crate::wallpaper_ui::wallpaper_view;
 use crate::{
     bar_line_height, config, dashboard_view, effects, icons, osd,
     panel_anchor_for, panel_thickness, popup_anim, power_menu, screensaver, styled_box,
-    sensors, taskbar_menu_view, text_width, theme_menu, tray, tray_menu_view, volume_ui, window_menu,
+    sensors, taskbar_menu_view, text_width, theme_menu, tray, tray_menu_view, video_dim,
+    volume_ui, window_menu,
     windows, workspace,
     Message, Panel, SectionData, App, DEFAULT_FONT_SIZE,
     SCREEN_HEIGHT, SCREEN_WIDTH, SENSOR_SPACING,
@@ -135,6 +136,9 @@ fn side_window_view<'a>(
     }
     if screensaver::is_window(panel, window) {
         return Some(screensaver::view(panel, window));
+    }
+    if video_dim::is_window(panel, window) {
+        return Some(video_dim::view(panel, window));
     }
     if panel.popup == Some(window) {
         return Some(popup_view(panel));

@@ -8,7 +8,7 @@ use iced::{Alignment, Element, Length};
 
 use crate::controls::{color_control, form_grid, invalid_under, slider_control};
 use crate::model::{
-    window_menu_label, BordersCfg, GlassCfg, ScreensaverCfg, ShadowsCfg,
+    window_menu_label, BordersCfg, GlassCfg, ScreensaverCfg, ShadowsCfg, VideoDimCfg,
     BORDER_ACTIVE, BORDER_INACTIVE, SHADOW_COLOR, SHADOW_COLOR_INACTIVE, WINDOW_MENU_POSITIONS,
 };
 use crate::state::{Message, PiumaSetup};
@@ -68,6 +68,7 @@ pub(crate) fn tweaks_settings(state: &PiumaSetup) -> Element<'_, Message> {
         shadows_card(state, pal),
         borders_card(state, pal),
         screensaver_card(state, pal),
+        video_dim_card(state, pal),
         glass_card(state, pal),
         screen_corners_card(state, pal),
     ]
@@ -444,6 +445,69 @@ fn screensaver_card(state: &PiumaSetup, pal: Palette) -> Element<'_, Message> {
                 "Locks the screen after the idle delay with a palette grid, unlocked by your \
                  session password (no hyprlock needed). A `lock` sensor locks at once; it \
                  stays off while a window is fullscreen or a video is playing."
+            )
+            .size(BODY)
+            .style(muted_text(pal)),
+        ]
+        .spacing(10)
+        .width(Length::Fill),
+    )
+    .into()
+}
+
+/// `panel.tweaks.video_dim`: dim everything but a playing video's window
+/// after the idle delay. The description comes first, the limits after.
+fn video_dim_card(state: &PiumaSetup, pal: Palette) -> Element<'_, Message> {
+    let dim = state.config.tweaks.as_ref().and_then(|t| t.video_dim.as_ref());
+    let enabled = dim.is_some_and(|v| v.enabled);
+    // Absent block = the bar's defaults (off, 2 minutes, 60%).
+    let d = VideoDimCfg::default();
+    let minutes = dim.map_or(d.minutes, |v| v.minutes) as i32;
+    let strength = (dim.map_or(d.strength, |v| v.strength) * 100.0).round() as i32;
+    card(
+        pal,
+        column![
+            text("Video dim").size(16).style(fg_text(pal)),
+            toggler(enabled)
+                .label("Dim the screen around a playing video after the idle delay")
+                .on_toggle(Message::VideoDimEnabled),
+            invalid_under(
+                form_grid(vec![
+                    (
+                        "Idle minutes",
+                        slider_control(
+                            1..=15,
+                            minutes,
+                            state.field_err("panel.tweaks.video_dim.minutes"),
+                            |value| Message::VideoDimMinutesChanged(value as u32),
+                        ),
+                    ),
+                    (
+                        "Dim strength",
+                        slider_control(
+                            5..=100,
+                            strength,
+                            state.field_err("panel.tweaks.video_dim.strength"),
+                            Message::VideoDimStrengthChanged,
+                        ),
+                    ),
+                ]),
+                None,
+            ),
+            text(
+                "After the idle delay, with a video playing, everything but the player's window \
+                 fades to black: the window stays bright while the rest of the screen and the \
+                 other outputs dim. Any input, the video stopping or its window closing brings \
+                 the screen back at once; the fade-in takes a moment and never covers the video."
+            )
+            .size(BODY)
+            .style(muted_text(pal)),
+            text(
+                "Limits: the player must report a video media role (browsers do; mpv needs \
+                 audio-set-media-role=yes) or expose MPRIS. The window is found by the stream's \
+                 process id or by the player's name, so a player that matches neither is left \
+                 alone; a video on another workspace is not dimmed, and a fullscreen video \
+                 leaves its own output bright."
             )
             .size(BODY)
             .style(muted_text(pal)),

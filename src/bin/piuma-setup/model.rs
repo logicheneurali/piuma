@@ -70,6 +70,7 @@ pub struct TweaksCfg {
     pub shadows: Option<ShadowsCfg>,
     pub borders: Option<BordersCfg>,
     pub screensaver: Option<ScreensaverCfg>,
+    pub video_dim: Option<VideoDimCfg>,
     pub glass: Option<GlassCfg>,
 }
 
@@ -99,6 +100,7 @@ pub(crate) fn glass_mut(config: &mut PiumaConfig) -> &mut GlassCfg {
             shadows: None,
             borders: None,
             screensaver: None,
+            video_dim: None,
             glass: None,
         })
         .glass
@@ -132,10 +134,47 @@ pub(crate) fn screensaver_mut(config: &mut PiumaConfig) -> &mut ScreensaverCfg {
             shadows: None,
             borders: None,
             screensaver: None,
+            video_dim: None,
             glass: None,
         })
         .screensaver
         .get_or_insert_with(ScreensaverCfg::default)
+}
+
+/// `panel.tweaks.video_dim`: dim everything but a playing video's window
+/// after the idle delay. Defaults mirror the bar (off, 2 minutes, 60%).
+#[derive(Debug, Clone, PartialEq)]
+pub struct VideoDimCfg {
+    pub enabled: bool,
+    pub minutes: u32,
+    pub strength: f32,
+}
+
+impl Default for VideoDimCfg {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            minutes: 2,
+            strength: 0.6,
+        }
+    }
+}
+
+/// The video-dim block, created with the bar's defaults on first use.
+pub(crate) fn video_dim_mut(config: &mut PiumaConfig) -> &mut VideoDimCfg {
+    config
+        .tweaks
+        .get_or_insert(TweaksCfg {
+            dynamic_gaps: None,
+            window_menu: None,
+            shadows: None,
+            borders: None,
+            screensaver: None,
+            video_dim: None,
+            glass: None,
+        })
+        .video_dim
+        .get_or_insert_with(VideoDimCfg::default)
 }
 
 /// `panel.tweaks.borders`: Hyprland's window borders. Defaults mirror
@@ -174,6 +213,7 @@ pub(crate) fn borders_mut(config: &mut PiumaConfig) -> &mut BordersCfg {
             shadows: None,
             borders: None,
             screensaver: None,
+            video_dim: None,
             glass: None,
         })
         .borders
@@ -225,6 +265,7 @@ pub(crate) fn shadows_mut(config: &mut PiumaConfig) -> &mut ShadowsCfg {
             shadows: None,
             borders: None,
             screensaver: None,
+            video_dim: None,
             glass: None,
         })
         .shadows
@@ -297,6 +338,7 @@ pub(crate) fn dynamic_gaps_mut(config: &mut PiumaConfig) -> &mut DynamicGapsCfg 
             shadows: None,
             borders: None,
             screensaver: None,
+            video_dim: None,
             glass: None,
         })
         .dynamic_gaps
@@ -314,6 +356,7 @@ pub(crate) fn window_menu_mut(config: &mut PiumaConfig) -> &mut WindowMenuCfg {
             shadows: None,
             borders: None,
             screensaver: None,
+            video_dim: None,
             glass: None,
         })
         .window_menu
@@ -770,6 +813,13 @@ impl PiumaSetup {
                 sc.insert("enabled".to_string(), JsonValue::Bool(sv.enabled));
                 sc.insert("minutes".to_string(), JsonValue::Number(sv.minutes.into()));
                 tw.insert("screensaver".to_string(), JsonValue::Object(sc));
+            }
+            if let Some(vd) = &t.video_dim {
+                let mut dim = Map::new();
+                dim.insert("enabled".to_string(), JsonValue::Bool(vd.enabled));
+                dim.insert("minutes".to_string(), JsonValue::Number(vd.minutes.into()));
+                dim.insert("strength".to_string(), JsonValue::from(vd.strength as f64));
+                tw.insert("video_dim".to_string(), JsonValue::Object(dim));
             }
             if !tw.is_empty() {
                 panel.insert("tweaks".to_string(), JsonValue::Object(tw));
@@ -1333,6 +1383,22 @@ impl PiumaSetup {
                                 .get("minutes")
                                 .and_then(JsonValue::as_u64)
                                 .unwrap_or(d.minutes as u64) as u32,
+                        }
+                    })
+                }),
+                video_dim: o.get("video_dim").and_then(|v| {
+                    v.as_object().map(|v| {
+                        let d = VideoDimCfg::default();
+                        VideoDimCfg {
+                            enabled: v.get("enabled").and_then(JsonValue::as_bool).unwrap_or(false),
+                            minutes: v
+                                .get("minutes")
+                                .and_then(JsonValue::as_u64)
+                                .unwrap_or(d.minutes as u64) as u32,
+                            strength: v
+                                .get("strength")
+                                .and_then(JsonValue::as_f64)
+                                .unwrap_or(d.strength as f64) as f32,
                         }
                     })
                 }),

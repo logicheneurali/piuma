@@ -290,6 +290,15 @@ fn update_inner(state: &mut PiumaSetup, message: Message) -> Task<Message> {
                 Err(e) => state.set_status(format!("Lock: {e}"), true),
             }
         }
+        Message::VideoDimEnabled(value) => {
+            video_dim_mut(&mut state.config).enabled = value;
+        }
+        Message::VideoDimMinutesChanged(value) => {
+            video_dim_mut(&mut state.config).minutes = value.clamp(1, 15);
+        }
+        Message::VideoDimStrengthChanged(value) => {
+            video_dim_mut(&mut state.config).strength = value.clamp(5, 100) as f32 / 100.0;
+        }
         Message::GapMinChanged(value) => {
             // The sliders are mutually bounded; clamp here too so a
             // programmatic edit can never store min > max.

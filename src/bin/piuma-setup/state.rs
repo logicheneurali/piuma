@@ -99,6 +99,11 @@ pub enum Message {
     ScreensaverEnabled(bool),
     ScreensaverMinutesChanged(u32),
     ScreensaverShow,
+    /// The video dim: switch, idle delay, and dim strength (5..=100,
+    /// stored as 0.05..=1.0).
+    VideoDimEnabled(bool),
+    VideoDimMinutesChanged(u32),
+    VideoDimStrengthChanged(i32),
     /// Glass: blur + bar alpha.
     GlassEnabled(bool),
     /// 5..=100, stored as 0.05..=1.0.

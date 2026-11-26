@@ -607,6 +607,7 @@ dispatch).
     "active": "#ffffff99", "inactive": "#ffffff33"
   },
   "screensaver": { "enabled": true, "minutes": 10 },
+  "video_dim": { "enabled": true, "minutes": 2, "strength": 0.6 },
   "glass": { "enabled": true, "opacity": 0.35 }
 }
 ```
@@ -633,6 +634,21 @@ purpose: one client pinning an inhibitor would otherwise disable the
 feature for the whole session, and the fullscreen check is what protects
 videos and games. `SIGUSR1` shows it at once (the setup's *Show now*
 button), and disabling the tweak leaves no idle thread running.
+
+**Video dim** (`video_dim`) dims everything but a playing video's window:
+after `minutes` of inactivity (1–15, default 2) with a video playing, one
+overlay per output paints the screen black at `strength` (0.05–1.0,
+default 0.6) except a hole over the player's window; a fullscreen video
+therefore leaves its own output bright. The overlay fades in over 400 ms
+and is click-through: any input, the video stopping or its window
+closing takes it down at once. The detection is the screensaver's — the
+sound stream's `media.role`, MPRIS as the fallback — and the player's
+window is found by the stream's process id, or by the player's name when
+the stream reports none (mpv reports `application.name` but no pid). A
+player that reports neither a video role nor MPRIS is not detected (mpv
+needs `audio-set-media-role=yes`), and a video whose window is on
+another workspace is left alone. Off by default; `caffeine` keeps it
+away like the screensaver.
 
 **Dynamic gaps** shrink Hyprland's gaps as more windows open. The gap
 to the screen edge (`general:gaps_out`) follows the configured value:

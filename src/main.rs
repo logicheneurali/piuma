@@ -71,6 +71,7 @@ mod themes;
 mod tooltip;
 mod tray;
 mod tweaks;
+mod video_dim;
 mod volume_ui;
 mod wallpaper_ui;
 mod widgets;
@@ -202,6 +203,14 @@ pub(crate) enum Message {
     /// Answer of the gate check that starts the screensaver: `true` =
     /// blocked (a fullscreen window or media playing).
     ScreensaverBlocked(bool),
+    /// The video dim's idle threshold: `true` after the configured idle
+    /// minutes, `false` on the next input.
+    VideoDimIdle(bool),
+    /// The lookup worker's answer: the player window, or `None` (no
+    /// video playing, or no window to leave bright).
+    VideoDimLookup(Option<video_dim::Found>),
+    /// One fade-in frame.
+    VideoDimFrame,
     /// The setup's button (SIGUSR1): show the overlay now.
     ScreensaverManual,
     /// A surface event from the Wayland runtime: the session-lock windows
@@ -586,6 +595,9 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
             // list; while its overlay covers the outputs the readings
             // are not drawn anywhere, so the pass is skipped.
             cmds.push(screensaver::sync(panel));
+            // The video dim follows its tweak the same way: the idle
+            // event arms the wait, this tick keeps it honest.
+            cmds.push(video_dim::sync(panel));
             // The floating window menu follows its tweak the same way:
             // created on enable, closed on disable, re-placed on edits.
             cmds.push(window_menu::sync(panel));
@@ -1598,8 +1610,57 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
             }
             screensaver::show(panel)
         }
+        Message::VideoDimIdle(idle) => {
+            if !idle {
+                // Input: the screen comes back at once (a pending wait
+                // dies with it).
+                panel.video_dim_wait = false;
+                panel.video_dim_retry = None;
+                return if panel.video_dim_on {
+                    video_dim::close(panel)
+                } else {
+                    Command::none()
+                };
+            }
+            if panel.config.video_dim().is_none()
+                || panel.video_dim_on
+                || panel.screensaver_on
+                || panel.caffeine
+            {
+                return Command::none();
+            }
+            // The idle clock alone is not enough: the video and its
+            // window must be there too (asked off the UI thread).
+            panel.video_dim_wait = true;
+            panel.video_dim_retry = None;
+            Command::perform(smol::unblock(video_dim::lookup), Message::VideoDimLookup)
+        }
+        Message::VideoDimLookup(found) => {
+            if panel.video_dim_on {
+                let Some(found) = found else {
+                    return video_dim::close(panel); // the video stopped
+                };
+                // The window moved or resized: the hole follows it.
+                panel.video_dim_rect = Some(found.rect);
+                panel.video_dim_origins = found.origins;
+                return Command::none();
+            }
+            if !panel.video_dim_wait || panel.screensaver_on {
+                return Command::none(); // an input or the lock superseded the wait
+            }
+            let Some(found) = found else {
+                return Command::none(); // `sync` looks again in a minute
+            };
+            panel.video_dim_rect = Some(found.rect);
+            panel.video_dim_origins = found.origins;
+            video_dim::show(panel)
+        }
+        Message::VideoDimFrame => Command::none(),
         Message::ScreensaverManual => screensaver::show(panel),
-        Message::Shell(event) => screensaver::on_shell(panel, event),
+        Message::Shell(event) => {
+            video_dim::on_shell(panel, &event);
+            screensaver::on_shell(panel, event)
+        }
         Message::SectionToggled(index) => {
             if panel.collapsed_sections.remove(&index) {
                 return Command::none();

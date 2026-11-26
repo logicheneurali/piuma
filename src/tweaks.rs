@@ -510,6 +510,7 @@ mod tests {
     fn window_count_skips_special_workspaces_and_popup_menus() {
         let row = |title: &str, ws: &str, floating: bool| WinRow {
             address: "0x1".to_string(),
+            pid: 0,
             class: "steam".to_string(),
             title: title.to_string(),
             workspace: ws.to_string(),
