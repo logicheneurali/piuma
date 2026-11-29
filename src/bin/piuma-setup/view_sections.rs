@@ -662,6 +662,10 @@ pub(crate) fn sensor_view<'a>(
             Some("numeric") => "Numeric",
             Some("grid") => "Grid",
             Some("bar") => "Bar",
+            Some("rail") => "Rail",
+            Some("ring") => "Ring",
+            Some("steps") => "Steps",
+            Some("capsule") => "Capsule",
             _ => "Grid + numeric",
         };
         form_cell(
@@ -671,6 +675,10 @@ pub(crate) fn sensor_view<'a>(
                     "Numeric".to_string(),
                     "Grid".to_string(),
                     "Bar".to_string(),
+                    "Rail".to_string(),
+                    "Ring".to_string(),
+                    "Steps".to_string(),
+                    "Capsule".to_string(),
                     "Grid + numeric".to_string(),
                 ],
                 Some(current.to_string()),

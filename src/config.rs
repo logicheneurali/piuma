@@ -752,7 +752,17 @@ pub struct ColorRule {
 /// setup's loader share this one list, so a new mode cannot be
 /// half-added (the setup once dropped `bar` back to `both`).
 /// `both` is the legacy spelling of `grid+numeric` and stays readable.
-pub const VALUE_DISPLAYS: [&str; 5] = ["numeric", "grid", "bar", "grid+numeric", "both"];
+pub const VALUE_DISPLAYS: [&str; 9] = [
+    "numeric",
+    "grid",
+    "bar",
+    "rail",
+    "ring",
+    "steps",
+    "capsule",
+    "grid+numeric",
+    "both",
+];
 
 #[derive(Deserialize, serde::Serialize, Clone)]
 #[allow(clippy::struct_field_names)]
@@ -796,10 +806,12 @@ pub struct SensorConfig {
     pub effect: bool,
     /// How a level sensor shows its reading: `numeric`, `grid`
     /// (3×3 squares, 10% each), `bar` (a vertical rail filled from the
-    /// bottom with a marker at the level) or `grid+numeric` (the
-    /// default; `both` is its legacy spelling); absent = the default.
-    /// `perc_*`, `used_*` and `temp_*` use it; the other sources ignore
-    /// it.
+    /// bottom with a marker at the level), `rail` (the same, horizontal,
+    /// with the marker above), `ring` (a 270° arc with a dot at its end),
+    /// `steps` (eight VU segments) or `capsule` (a filled pill, battery
+    /// style), or `grid+numeric` (the default; `both` is its legacy
+    /// spelling); absent = the default. `perc_*`, `used_*` and `temp_*`
+    /// use it; the other sources ignore it.
     #[serde(default, alias = "percent_display")]
     pub value_display: Option<String>,
     /// `used_net*` reference for the grid: a byte rate with a binary

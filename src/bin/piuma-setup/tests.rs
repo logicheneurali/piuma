@@ -365,6 +365,20 @@ fn value_display_roundtrips() {
         "the bar mode must pass the schema check"
     );
 
+    // The volume-only shapes load and save like the others.
+    state
+        .load_from_json(r##"{"panel":{"sections":[{"sensors":[
+          {"name":"VOL","value_display":"ring","source":{"type":"perc_volume","device":"default"}}]}]}}"##)
+        .expect("ring config must load");
+    assert_eq!(
+        state.config.sections[0].sensors[0].value_display.as_deref(),
+        Some("ring")
+    );
+    let saved = state.serialize().expect("serialize must succeed");
+    let out: JsonValue = serde_json::from_str(&saved).expect("saved JSON must parse");
+    assert_eq!(out["panel"]["sections"][0]["sensors"][0]["value_display"], "ring");
+    assert!(config::validate_config(&serde_json::from_str(&saved).unwrap()).is_empty());
+
     // The legacy `both` is spelled `grid+numeric` on the next save.
     state
         .load_from_json(r##"{"panel":{"sections":[{"sensors":[

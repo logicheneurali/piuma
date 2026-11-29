@@ -920,6 +920,10 @@ fn update_inner(state: &mut PiumaSetup, message: Message) -> Task<Message> {
                         "Numeric" => Some("numeric"),
                         "Grid" => Some("grid"),
                         "Bar" => Some("bar"),
+                        "Rail" => Some("rail"),
+                        "Ring" => Some("ring"),
+                        "Steps" => Some("steps"),
+                        "Capsule" => Some("capsule"),
                         _ => None,
                     };
                     section.sensors[sensor_index].value_display = mode.map(str::to_string);

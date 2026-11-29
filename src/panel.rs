@@ -536,6 +536,15 @@ pub(crate) enum ValueDisplay {
     /// A vertical level gauge with a marker: continuous, the compact
     /// read for a temperature or a percentage.
     Bar,
+    /// A horizontal rail with a marker above it: the volume reading's
+    /// natural shape on a horizontal bar (the mirror of `bar`).
+    Rail,
+    /// A 270° ring with the arc filled to the level and a dot at its end.
+    Ring,
+    /// Eight segments lit like a VU meter.
+    Steps,
+    /// A capsule filled from the left, like a battery.
+    Capsule,
     /// The default: the number next to the grid.
     #[default]
     GridNumeric,
@@ -547,6 +556,10 @@ impl ValueDisplay {
             Some("numeric") => Self::Numeric,
             Some("grid") => Self::Grid,
             Some("bar") => Self::Bar,
+            Some("rail") => Self::Rail,
+            Some("ring") => Self::Ring,
+            Some("steps") => Self::Steps,
+            Some("capsule") => Self::Capsule,
             // `both` is the legacy spelling of `grid+numeric`.
             _ => Self::GridNumeric,
         }
@@ -564,6 +577,13 @@ mod value_display_tests {
         assert_eq!(ValueDisplay::from_config(Some("numeric")), ValueDisplay::Numeric);
         assert_eq!(ValueDisplay::from_config(Some("grid")), ValueDisplay::Grid);
         assert_eq!(ValueDisplay::from_config(Some("bar")), ValueDisplay::Bar);
+        assert_eq!(ValueDisplay::from_config(Some("rail")), ValueDisplay::Rail);
+        assert_eq!(ValueDisplay::from_config(Some("ring")), ValueDisplay::Ring);
+        assert_eq!(ValueDisplay::from_config(Some("steps")), ValueDisplay::Steps);
+        assert_eq!(
+            ValueDisplay::from_config(Some("capsule")),
+            ValueDisplay::Capsule
+        );
         assert_eq!(
             ValueDisplay::from_config(Some("grid+numeric")),
             ValueDisplay::GridNumeric

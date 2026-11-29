@@ -5,8 +5,9 @@
 
 
 use iced::widget::{container, text, Column, MouseArea, Row, Space};
-use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path};
-use iced::{Alignment, Background, Border, Color, Element, Length, Point, Size};
+use iced::widget::canvas::path::Arc;
+use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, Path, Stroke};
+use iced::{Alignment, Background, Border, Color, Element, Length, Point, Radians, Size};
 use iced::widget::container::Style as ContainerStyle;
 
 use crate::corners::corners_view;
@@ -403,6 +404,10 @@ fn bar_view<'a>(
                     ValueDisplay::Numeric => value_widget,
                     ValueDisplay::Grid => percent_grid(level * 100.0, value_color),
                     ValueDisplay::Bar => level_gauge(level, value_color),
+                    ValueDisplay::Rail => level_rail(level, value_color),
+                    ValueDisplay::Ring => level_ring(level, value_color),
+                    ValueDisplay::Steps => level_steps(level, value_color),
+                    ValueDisplay::Capsule => level_capsule(level, value_color),
                     ValueDisplay::GridNumeric if !vertical => Row::new()
                         .spacing(4)
                         .align_y(Alignment::Center)
@@ -1037,6 +1042,231 @@ impl canvas::Program<Message> for Gauge {
     }
 }
 
+/// The horizontal rail: a thin track with its fill and a marker above
+/// the level — the mirror of `bar`, the natural shape for the volume on
+/// a horizontal bar.
+const RAIL_W: f32 = 20.0;
+const RAIL_H: f32 = 14.0;
+
+/// The rail's filled width for `level`.
+fn rail_fill_w(w: f32, level: f32) -> f32 {
+    w * level.clamp(0.0, 1.0)
+}
+
+/// The marker's centre on the rail, kept inside the box (its half-width
+/// is 2.5 px).
+fn rail_marker_x(w: f32, level: f32) -> f32 {
+    rail_fill_w(w, level).clamp(2.5, w - 2.5)
+}
+
+fn level_rail<'a>(level: f32, color: Color) -> Element<'a, Message> {
+    Canvas::new(Rail { level, color })
+        .width(Length::Fixed(RAIL_W))
+        .height(Length::Fixed(RAIL_H))
+        .into()
+}
+
+struct Rail {
+    level: f32,
+    color: Color,
+}
+
+impl canvas::Program<Message> for Rail {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &iced::Renderer,
+        _theme: &iced::Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let (w, h) = (bounds.width, bounds.height);
+        let rail_y = h - 5.0;
+        let rail_h = 3.0;
+        let radius = iced::border::Radius {
+            top_left: 1.5,
+            top_right: 1.5,
+            bottom_right: 1.5,
+            bottom_left: 1.5,
+        };
+        frame.fill(
+            &Path::rounded_rectangle(Point::new(0.0, rail_y), Size::new(w, rail_h), radius),
+            Color { a: 0.25, ..self.color },
+        );
+        let fill_w = rail_fill_w(w, self.level);
+        if fill_w > 0.0 {
+            frame.fill(
+                &Path::rounded_rectangle(Point::new(0.0, rail_y), Size::new(fill_w, rail_h), radius),
+                self.color,
+            );
+        }
+        let x = rail_marker_x(w, self.level);
+        let marker = Path::new(|path| {
+            path.move_to(Point::new(x - 2.5, rail_y - 5.0));
+            path.line_to(Point::new(x + 2.5, rail_y - 5.0));
+            path.line_to(Point::new(x, rail_y - 0.5));
+            path.close();
+        });
+        frame.fill(&marker, self.color);
+        vec![frame.into_geometry()]
+    }
+}
+
+/// One rectangular meter segment at `w`×`h` px (the steps display).
+fn meter_cell<'a>(w: f32, h: f32, color: Color) -> Element<'a, Message> {
+    container(Space::new())
+        .width(Length::Fixed(w))
+        .height(Length::Fixed(h))
+        .style(move |_t| ContainerStyle {
+            background: Some(Background::Color(color)),
+            border: Border {
+                radius: 1.0.into(),
+                ..Default::default()
+            },
+            ..ContainerStyle::default()
+        })
+        .into()
+}
+
+/// The VU segments: eight, one per eighth of the level, with a partial
+/// one for a remainder over half a step (the grid's own rule).
+const STEP_COUNT: usize = 8;
+
+/// Full segments and whether the next one is partial.
+fn steps_lit(level: f32) -> (usize, bool) {
+    let scaled = level.clamp(0.0, 1.0) * STEP_COUNT as f32;
+    let lit = scaled.floor() as usize;
+    (
+        lit,
+        lit < STEP_COUNT && scaled - lit as f32 >= 0.5,
+    )
+}
+
+fn level_steps<'a>(level: f32, color: Color) -> Element<'a, Message> {
+    let (lit, partial) = steps_lit(level);
+    let dim = Color { a: 0.22, ..color };
+    let half = Color { a: 0.65, ..color };
+    let mut row = Row::new().spacing(1.0);
+    for index in 0..STEP_COUNT {
+        let tint = if index < lit {
+            color
+        } else if partial && index == lit {
+            half
+        } else {
+            dim
+        };
+        row = row.push(meter_cell(2.0, 8.0, tint));
+    }
+    row.into()
+}
+
+/// The capsule: a pill filled from the left, battery style.
+const CAPSULE_W: f32 = 20.0;
+const CAPSULE_H: f32 = 8.0;
+
+/// The capsule's filled width for `level`.
+fn capsule_fill_w(w: f32, level: f32) -> f32 {
+    w * level.clamp(0.0, 1.0)
+}
+
+fn level_capsule<'a>(level: f32, color: Color) -> Element<'a, Message> {
+    let fill = capsule_fill_w(CAPSULE_W, level);
+    let pill = |tint: Color| {
+        move |_t: &iced::Theme| ContainerStyle {
+            background: Some(Background::Color(tint)),
+            border: Border {
+                radius: (CAPSULE_H / 2.0).into(),
+                ..Default::default()
+            },
+            ..ContainerStyle::default()
+        }
+    };
+    Row::new()
+        .push(
+            container(Space::new())
+                .width(Length::Fixed(fill))
+                .height(Length::Fixed(CAPSULE_H))
+                .style(pill(color)),
+        )
+        .push(
+            container(Space::new())
+                .width(Length::Fixed(CAPSULE_W - fill))
+                .height(Length::Fixed(CAPSULE_H))
+                .style(pill(Color { a: 0.22, ..color })),
+        )
+        .into()
+}
+
+/// The 270° ring: the track with a gap at the bottom, the arc filled to
+/// the level and a dot at its end.
+const RING_SIZE: f32 = 14.0;
+
+/// The filled sweep (radians) for `level` on the 270° ring.
+fn ring_sweep(level: f32) -> f32 {
+    level.clamp(0.0, 1.0) * 270f32.to_radians()
+}
+
+fn level_ring<'a>(level: f32, color: Color) -> Element<'a, Message> {
+    Canvas::new(Ring { level, color })
+        .width(Length::Fixed(RING_SIZE))
+        .height(Length::Fixed(RING_SIZE))
+        .into()
+}
+
+struct Ring {
+    level: f32,
+    color: Color,
+}
+
+impl canvas::Program<Message> for Ring {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &iced::Renderer,
+        _theme: &iced::Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let center = Point::new(bounds.width / 2.0, bounds.height / 2.0);
+        let radius = bounds.width / 2.0 - 1.6;
+        let start = 135f32.to_radians();
+        let arc = |from: f32, sweep: f32| {
+            Path::new(|path| {
+                path.arc(Arc {
+                    center,
+                    radius,
+                    start_angle: Radians(from),
+                    end_angle: Radians(from + sweep),
+                });
+            })
+        };
+        let mut track = Stroke::default()
+            .with_width(2.2)
+            .with_color(Color { a: 0.25, ..self.color });
+        track.line_cap = LineCap::Round;
+        frame.stroke(&arc(start, 270f32.to_radians()), track);
+        let sweep = ring_sweep(self.level);
+        if sweep > 0.0 {
+            let mut fill = Stroke::default().with_width(2.2).with_color(self.color);
+            fill.line_cap = LineCap::Round;
+            frame.stroke(&arc(start, sweep), fill);
+            let end = start + sweep;
+            let dot = Point::new(
+                center.x + radius * end.cos(),
+                center.y + radius * end.sin(),
+            );
+            frame.fill(&Path::circle(dot, 1.6), self.color);
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
 /// The percentage grid: 3×3 squares filling left→right and bottom→top.
 /// Full squares are 10% each; the square after them carries the partial
 /// remainder over 5% at a lighter alpha. Unlit squares keep the value
@@ -1111,5 +1341,43 @@ mod tests {
         assert_eq!(gauge_fill_h(14.0, 1.5), 14.0, "clamped above");
         assert!((gauge_marker_y(14.0, 0.54) - 14.0 * 0.46).abs() < 1e-5);
         assert_eq!(gauge_marker_y(14.0, -1.0), 14.0, "clamped below");
+    }
+
+    /// The rail's fill and marker follow the level, the marker kept
+    /// inside its box.
+    #[test]
+    fn the_rail_marker_follows_the_level() {
+        assert_eq!(rail_fill_w(20.0, 0.0), 0.0);
+        assert_eq!(rail_fill_w(20.0, 1.0), 20.0);
+        assert_eq!(rail_marker_x(20.0, 0.5), 10.0);
+        assert_eq!(rail_marker_x(20.0, 0.0), 2.5, "clamped at the rail's end");
+        assert_eq!(rail_marker_x(20.0, 1.0), 17.5);
+    }
+
+    /// Eight segments: full ones, and a half-lit one for the remainder
+    /// over half a step (the grid's rule).
+    #[test]
+    fn the_steps_light_by_eighths() {
+        assert_eq!(steps_lit(0.0), (0, false));
+        assert_eq!(steps_lit(0.24), (1, true), "one full, the next partial");
+        assert_eq!(steps_lit(0.6), (4, true));
+        assert_eq!(steps_lit(1.0), (8, false));
+    }
+
+    /// The capsule's fill is the level across its width.
+    #[test]
+    fn the_capsule_fills_with_the_level() {
+        assert_eq!(capsule_fill_w(20.0, 0.0), 0.0);
+        assert_eq!(capsule_fill_w(20.0, 0.5), 10.0);
+        assert_eq!(capsule_fill_w(20.0, 1.0), 20.0);
+        assert_eq!(capsule_fill_w(20.0, 2.0), 20.0, "clamped");
+    }
+
+    /// The ring fills 270° at 100 %.
+    #[test]
+    fn the_ring_sweeps_with_the_level() {
+        assert_eq!(ring_sweep(0.0), 0.0);
+        assert!((ring_sweep(1.0) - 270f32.to_radians()).abs() < 1e-4);
+        assert!((ring_sweep(0.5) - 135f32.to_radians()).abs() < 1e-4);
     }
 }

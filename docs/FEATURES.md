@@ -85,8 +85,12 @@ Sensor `type` values follow a naming convention by category:
   5% adds the same 4×4 square at a lighter alpha in the next cell, so 35% lights the bottom
   row and 36% adds the partial marker), `bar` (a vertical rail filled from
   the bottom with a triangle marker pointing at the level — continuous,
-  no quantisation, 0–100 over the rail) or `grid+numeric` (the default;
-   `both` is its legacy spelling and still reads). The same choice
+  no quantisation, 0–100 over the rail), `rail` (the same, horizontal,
+  with the marker above it), `ring` (a 270° arc filled to the level, with
+  a dot at its end), `steps` (eight VU segments, one per eighth, plus a
+  partial one), `capsule` (a pill filled from the left, battery style) or
+  `grid+numeric` (the default; `both` is its legacy spelling and still
+  reads). The same choice
   covers the `used_mem`/`used_swap`/`used_disk`/`used_battery` family, whose
   grid is the fraction of the current total, and the network rates, whose
   reference is `scale_max` (`"12M"`, `"1.5G"`, `"500K"`, `"1T"`; binary
