@@ -710,6 +710,25 @@ pub fn battery_total() -> String {
     }
 }
 
+/// Whether the battery is supplying the machine right now: sysfs
+/// `status` is `Discharging` while it does. `Some(false)` on the
+/// charger (`Charging`, `Full`, `Not charging`: the battery is not in
+/// use), `None` when there is no battery or the status is unreadable.
+pub fn battery_discharging() -> Option<bool> {
+    let dir = battery_dir()?;
+    let status = fs::read_to_string(format!("{dir}/status")).ok()?;
+    discharging_from(&status)
+}
+
+/// [`battery_discharging`] without I/O; an unknown status is `None`.
+fn discharging_from(status: &str) -> Option<bool> {
+    match status.trim().to_ascii_lowercase().as_str() {
+        "discharging" => Some(true),
+        "charging" | "full" | "not charging" => Some(false),
+        _ => None,
+    }
+}
+
 /// Get backlight brightness as (text, percent value) (e.g. `31`,
 /// roadmap2 #5) from the first backlight device under
 /// /sys/class/backlight: one read feeds the bar and the graph engine.
@@ -932,6 +951,18 @@ mod tests {
         assert_eq!((50.0_f32 + VOLUME_STEP).clamp(0.0, 100.0), 55.0);
         assert_eq!((98.0_f32 + VOLUME_STEP).clamp(0.0, 100.0), 100.0);
         assert_eq!((2.0_f32 - VOLUME_STEP).clamp(0.0, 100.0), 0.0);
+    }
+
+    /// The battery LED's state: discharging means "in use"; the
+    /// charger's states do not; an unknown status says nothing.
+    #[test]
+    fn battery_discharging_maps_the_sysfs_status() {
+        assert_eq!(discharging_from("Discharging\n"), Some(true));
+        assert_eq!(discharging_from("Charging"), Some(false));
+        assert_eq!(discharging_from("Full"), Some(false));
+        assert_eq!(discharging_from("Not charging"), Some(false));
+        assert_eq!(discharging_from("Unknown"), None);
+        assert_eq!(discharging_from(""), None);
     }
 
     /// Values read from the three backends parse; `N/A` doesn't.

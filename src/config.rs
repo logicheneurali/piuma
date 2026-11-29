@@ -305,6 +305,10 @@ pub struct TweaksConfig {
     /// background alpha lowered so the blur shows.
     #[serde(default)]
     pub glass: Option<GlassConfig>,
+    /// Cursor warps: stop the compositor from moving the pointer onto the
+    /// window that takes focus.
+    #[serde(default)]
+    pub cursor: Option<CursorConfig>,
 }
 
 /// `panel.tweaks.glass`: compositor blur (`ext-background-effect-v1`)
@@ -336,6 +340,23 @@ pub struct ScreensaverConfig {
 
 fn default_screensaver_minutes() -> u32 {
     10
+}
+
+/// `panel.tweaks.cursor`: Hyprland's `cursor:no_warps`. While the tweak
+/// is on, the pointer stays where it is when a window takes focus — the
+/// compositor otherwise warps it to the window's centre. Off by default;
+/// enabling it writes `no_warps = true` unless the user says otherwise.
+#[derive(Deserialize, serde::Serialize, Clone)]
+pub struct CursorConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// `cursor:no_warps` while the tweak is on (default `true`).
+    #[serde(default = "default_no_warps")]
+    pub no_warps: bool,
+}
+
+fn default_no_warps() -> bool {
+    true
 }
 
 /// `panel.tweaks.video_dim`: after the idle delay, dim the whole screen
@@ -727,6 +748,12 @@ pub struct ColorRule {
     pub color: String,
 }
 
+/// The allowed `value_display` modes: the bar's validation and the
+/// setup's loader share this one list, so a new mode cannot be
+/// half-added (the setup once dropped `bar` back to `both`).
+/// `both` is the legacy spelling of `grid+numeric` and stays readable.
+pub const VALUE_DISPLAYS: [&str; 5] = ["numeric", "grid", "bar", "grid+numeric", "both"];
+
 #[derive(Deserialize, serde::Serialize, Clone)]
 #[allow(clippy::struct_field_names)]
 pub struct SensorConfig {
@@ -768,8 +795,11 @@ pub struct SensorConfig {
     #[serde(default)]
     pub effect: bool,
     /// How a level sensor shows its reading: `numeric`, `grid`
-    /// (3×3 squares, 10% each) or `both`; absent = `both`. `perc_*`,
-    /// `used_*` and `temp_*` use it; the other sources ignore it.
+    /// (3×3 squares, 10% each), `bar` (a vertical rail filled from the
+    /// bottom with a marker at the level) or `grid+numeric` (the
+    /// default; `both` is its legacy spelling); absent = the default.
+    /// `perc_*`, `used_*` and `temp_*` use it; the other sources ignore
+    /// it.
     #[serde(default, alias = "percent_display")]
     pub value_display: Option<String>,
     /// `used_net*` reference for the grid: a byte rate with a binary
@@ -1415,7 +1445,7 @@ pub fn validate_config(cfg: &Config) -> Vec<ConfigError> {
                 &mut errors,
                 &format!("{spath}.value_display"),
                 sensor.value_display.as_deref(),
-                &["numeric", "grid", "both"],
+                &VALUE_DISPLAYS,
             );
             if let Some(max) = sensor.scale_max.as_deref().filter(|m| !m.trim().is_empty()) {
                 if parse_rate_max(max).is_none() {
@@ -2303,6 +2333,7 @@ mod tests {
             }),
             video_dim: None,
             glass: None,
+            cursor: None,
         });
         assert!(
             validate_config(&cfg)
@@ -2317,6 +2348,31 @@ mod tests {
             minutes: 30,
         });
         assert_eq!(cfg.screensaver(), None, "disabled means off");
+    }
+
+    /// The cursor-warps block: absent fields take the bar's defaults
+    /// (off, warps stopped when enabled), and the saved shape parses.
+    #[test]
+    fn cursor_tweaks_parse_defaults() {
+        let parsed: Config = serde_json::from_str(
+            r#"{"panel":{"sections":[],"tweaks":{"cursor":{"enabled":true}}}}"#,
+        )
+        .expect("cursor must parse");
+        let cursor = parsed
+            .panel
+            .tweaks
+            .as_ref()
+            .and_then(|t| t.cursor.as_ref())
+            .expect("cursor");
+        assert!(cursor.enabled);
+        assert!(cursor.no_warps, "enabling the tweak stops the warps");
+
+        let off: Config = serde_json::from_str(
+            r#"{"panel":{"sections":[],"tweaks":{"cursor":{"no_warps":false}}}}"#,
+        )
+        .unwrap();
+        let cursor = off.panel.tweaks.as_ref().and_then(|t| t.cursor.as_ref());
+        assert_eq!(cursor.map(|c| c.enabled), Some(false));
     }
 
     /// The video-dim block: absent fields take the bar's defaults (off,

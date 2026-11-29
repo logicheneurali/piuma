@@ -21,6 +21,10 @@ pub struct Read {
     /// buttons and the hover popup from it. `None` for every other
     /// source (and for "no player").
     pub media: Option<crate::mpris::MediaState>,
+    /// The battery sources' power state: `Some(true)` while the battery
+    /// supplies the machine, `Some(false)` on the charger, `None` for
+    /// every other source (or no battery status).
+    pub battery: Option<bool>,
 }
 
 /// A reading without a graph sample.
@@ -29,7 +33,15 @@ fn plain(text: String) -> Read {
         text,
         graph: None,
         media: None,
+        battery: None,
     }
+}
+
+/// Attach the battery's power state: the three battery sources share it
+/// and the bar shows it as a small status LED.
+fn with_battery(mut read: Read) -> Read {
+    read.battery = sensors::battery_discharging();
+    read
 }
 
 impl Read {
@@ -49,6 +61,7 @@ fn measured(text: String, source: &SensorSource, value: f64) -> Read {
         text,
         graph: graphs::scale_of(source).map(|scale| (value, scale)),
         media: None,
+        battery: None,
     }
 }
 
@@ -304,7 +317,7 @@ pub fn run(source: &SensorSource, hypr: Option<&crate::hypr::Snapshot>) -> Read 
         SensorSource::PercMem {} => optional(sensors::mem_perc(), source),
         SensorSource::PercSwap {} => optional(sensors::swap_perc(), source),
         SensorSource::PercDisk {} => optional(sensors::disk_usage(), source),
-        SensorSource::PercBattery {} => optional(sensors::battery_perc(), source),
+        SensorSource::PercBattery {} => with_battery(optional(sensors::battery_perc(), source)),
         SensorSource::PercBacklight {} => optional(sensors::backlight_perc(), source),
         SensorSource::PercVolume { device } => optional(sensors::audio_volume(device), source),
         SensorSource::VolumeMeter { device } => optional(sensors::audio_volume(device), source),
@@ -312,14 +325,14 @@ pub fn run(source: &SensorSource, hypr: Option<&crate::hypr::Snapshot>) -> Read 
         SensorSource::UsedMem {} => optional(sensors::mem_used(), source),
         SensorSource::UsedSwap {} => optional(sensors::swap_used(), source),
         SensorSource::UsedDisk {} => optional(sensors::disk_used(), source),
-        SensorSource::UsedBattery {} => optional(sensors::battery_used(), source),
+        SensorSource::UsedBattery {} => with_battery(optional(sensors::battery_used(), source)),
         SensorSource::UsedNetdown { interface } => optional(sensors::net_down(interface), source),
         SensorSource::UsedNetup { interface } => optional(sensors::net_up(interface), source),
         // total_ — full values (no numeric category to graph)
         SensorSource::TotalMem {} => plain(sensors::mem_total()),
         SensorSource::TotalSwap {} => plain(sensors::swap_total()),
         SensorSource::TotalDisk {} => plain(sensors::disk_total()),
-        SensorSource::TotalBattery {} => plain(sensors::battery_total()),
+        SensorSource::TotalBattery {} => with_battery(plain(sensors::battery_total())),
         // detail_ — used/total ratios
         SensorSource::DetailMem {} => plain(sensors::mem_usage()),
         SensorSource::DetailSwap {} => plain(sensors::swap_detail()),
@@ -369,6 +382,7 @@ pub fn run(source: &SensorSource, hypr: Option<&crate::hypr::Snapshot>) -> Read 
             text: String::new(),
             graph: None,
             media: crate::mpris::media_state(),
+            battery: None,
         },
         // A trigger, not a reading: its value is empty, the name/icon is
         // what the bar draws (the click locks, see `main::update`).

@@ -5,7 +5,8 @@
 
 
 use iced::widget::{container, text, Column, MouseArea, Row, Space};
-use iced::{Alignment, Background, Border, Color, Element, Length};
+use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path};
+use iced::{Alignment, Background, Border, Color, Element, Length, Point, Size};
 use iced::widget::container::Style as ContainerStyle;
 
 use crate::corners::corners_view;
@@ -144,6 +145,32 @@ fn side_window_view<'a>(
         return Some(popup_view(panel));
     }
     None
+}
+
+/// Edge of the battery status LED in px.
+const BATTERY_LED: f32 = 4.0;
+/// The amber of the "in use" LED: drawn faint (see [`battery_led`]).
+const BATTERY_AMBER: Color = Color::from_rgb(0.909, 0.639, 0.227);
+
+/// The battery sources' "in use" LED: a faint amber dot, shown only
+/// while the battery supplies the machine — on the charger there is no
+/// LED at all, so the bar stays quiet.
+fn battery_led<'a>() -> Element<'a, Message> {
+    container(iced::widget::Space::new())
+        .width(BATTERY_LED)
+        .height(BATTERY_LED)
+        .style(|_theme| ContainerStyle {
+            background: Some(Background::Color(Color {
+                a: 0.33,
+                ..BATTERY_AMBER
+            })),
+            border: Border {
+                radius: (BATTERY_LED / 2.0).into(),
+                ..Border::default()
+            },
+            ..ContainerStyle::default()
+        })
+        .into()
 }
 
 fn bar_view<'a>(
@@ -368,20 +395,21 @@ fn bar_view<'a>(
             // keeps the value alone.
             // `value_display` picks between the number, the grid and
             // both. A side bar has only `thickness` across its sensors,
-            // so "both" would push the value past the box: stacked rows
+            // so "grid+numeric" would push the value past the box: stacked rows
             // keep the number alone (a grid-only choice still fits).
             // "N/A" has no number and keeps the text whatever the mode.
             let value_with_grid: Element<'a, Message> = match s.level {
                 Some(level) => match s.value_display {
                     ValueDisplay::Numeric => value_widget,
                     ValueDisplay::Grid => percent_grid(level * 100.0, value_color),
-                    ValueDisplay::Both if !vertical => Row::new()
+                    ValueDisplay::Bar => level_gauge(level, value_color),
+                    ValueDisplay::GridNumeric if !vertical => Row::new()
                         .spacing(4)
                         .align_y(Alignment::Center)
                         .push(percent_grid(level * 100.0, value_color))
                         .push(value_widget)
                         .into(),
-                    ValueDisplay::Both => value_widget,
+                    ValueDisplay::GridNumeric => value_widget,
                 },
                 None => value_widget,
             };
@@ -551,6 +579,12 @@ fn bar_view<'a>(
                 // height), so a top-aligned row left the icon riding ~2px
                 // above the text baseline (roadmap2: icon alignment).
                 let mut row = Row::new().spacing(6).align_y(Alignment::Center);
+                // The battery sources' "in use" LED leads the row: it
+                // exists only while the battery supplies the machine
+                // (on the charger the bar shows nothing).
+                if s.battery == Some(true) {
+                    row = row.push(battery_led());
+                }
                 if let Some(path) = &s.icon {
                     row = row.push(icons::widget(path, s.icon_size as f32));
                 }
@@ -923,6 +957,86 @@ fn grid_cell<'a>(size: f32, color: Color) -> Element<'a, Message> {
         .into()
 }
 
+/// The level gauge: a vertical rail filled from the bottom with a
+/// triangle marker outside pointing at the level. Continuous — no
+/// quantisation — which is what makes it honest at 16 px, where the
+/// 3×3 grid can only show ten-percent steps. Same footprint as the grid.
+const GAUGE_H: f32 = 14.0;
+/// The rail (3 px) plus the marker (6 px) and the margins around them.
+const GAUGE_W: f32 = 12.0;
+
+/// Filled rail height for `level` on an `h`-px rail.
+fn gauge_fill_h(h: f32, level: f32) -> f32 {
+    h * level.clamp(0.0, 1.0)
+}
+
+/// The marker's centre from the top: 0 at 100 %, `h` at 0 %.
+fn gauge_marker_y(h: f32, level: f32) -> f32 {
+    h * (1.0 - level.clamp(0.0, 1.0))
+}
+
+fn level_gauge<'a>(level: f32, color: Color) -> Element<'a, Message> {
+    Canvas::new(Gauge { level, color })
+        .width(Length::Fixed(GAUGE_W))
+        .height(Length::Fixed(GAUGE_H))
+        .into()
+}
+
+struct Gauge {
+    level: f32,
+    color: Color,
+}
+
+impl canvas::Program<Message> for Gauge {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &iced::Renderer,
+        _theme: &iced::Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let h = bounds.height;
+        let (rail_x, rail_w) = (7.0, 3.0);
+        let radius = iced::border::Radius {
+            top_left: 1.5,
+            top_right: 1.5,
+            bottom_right: 1.5,
+            bottom_left: 1.5,
+        };
+        // Track first, then the filled part, then the marker over it.
+        // The track is dim but present: it is the 0–100 scale the rail
+        // promises (3 px at 22% read as nothing).
+        frame.fill(
+            &Path::rounded_rectangle(Point::new(rail_x, 0.0), Size::new(rail_w, h), radius),
+            Color { a: 0.35, ..self.color },
+        );
+        let fill_h = gauge_fill_h(h, self.level);
+        if fill_h > 0.0 {
+            frame.fill(
+                &Path::rounded_rectangle(
+                    Point::new(rail_x, h - fill_h),
+                    Size::new(rail_w, fill_h),
+                    radius,
+                ),
+                self.color,
+            );
+        }
+        let y = gauge_marker_y(h, self.level);
+        let marker = Path::new(|path| {
+            path.move_to(Point::new(1.0, y - 3.0));
+            path.line_to(Point::new(1.0, y + 3.0));
+            path.line_to(Point::new(rail_x, y));
+            path.close();
+        });
+        frame.fill(&marker, self.color);
+        vec![frame.into_geometry()]
+    }
+}
+
 /// The percentage grid: 3×3 squares filling left→right and bottom→top.
 /// Full squares are 10% each; the square after them carries the partial
 /// remainder over 5% at a lighter alpha. Unlit squares keep the value
@@ -985,5 +1099,17 @@ mod tests {
         assert!(!percent_grid_partial(90.0), "ninety is nine full squares");
         assert!(!percent_grid_partial(96.0), "no tenth cell: capped");
         assert!(!percent_grid_partial(100.0));
+    }
+
+    /// The gauge maps the level to its rail: empty at 0, full at 100 %,
+    /// the marker's centre mirrored, both clamped.
+    #[test]
+    fn the_gauge_maps_the_level_to_the_rail() {
+        assert_eq!(gauge_fill_h(14.0, 0.0), 0.0);
+        assert_eq!(gauge_fill_h(14.0, 1.0), 14.0);
+        assert_eq!(gauge_fill_h(14.0, 0.5), 7.0);
+        assert_eq!(gauge_fill_h(14.0, 1.5), 14.0, "clamped above");
+        assert!((gauge_marker_y(14.0, 0.54) - 14.0 * 0.46).abs() < 1e-5);
+        assert_eq!(gauge_marker_y(14.0, -1.0), 14.0, "clamped below");
     }
 }

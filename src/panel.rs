@@ -57,6 +57,11 @@ pub(crate) struct SensorValue {
     /// (`None` otherwise); the view draws its transport buttons and the
     /// hover popup from it.
     pub(crate) media: Option<mpris::MediaState>,
+    /// The battery sources' power state: `Some(true)` while the battery
+    /// supplies the machine, `Some(false)` on the charger, `None` for
+    /// every other source (or no battery status). The view draws the
+    /// status LED from it.
+    pub(crate) battery: Option<bool>,
     /// How a level sensor draws its reading; ignored by the other
     /// sources.
     pub(crate) value_display: ValueDisplay,
@@ -528,8 +533,12 @@ pub(crate) struct CalendarPopup {
 pub(crate) enum ValueDisplay {
     Numeric,
     Grid,
+    /// A vertical level gauge with a marker: continuous, the compact
+    /// read for a temperature or a percentage.
+    Bar,
+    /// The default: the number next to the grid.
     #[default]
-    Both,
+    GridNumeric,
 }
 
 impl ValueDisplay {
@@ -537,7 +546,9 @@ impl ValueDisplay {
         match value {
             Some("numeric") => Self::Numeric,
             Some("grid") => Self::Grid,
-            _ => Self::Both,
+            Some("bar") => Self::Bar,
+            // `both` is the legacy spelling of `grid+numeric`.
+            _ => Self::GridNumeric,
         }
     }
 }
@@ -547,10 +558,20 @@ mod value_display_tests {
     use super::ValueDisplay;
 
     #[test]
-    fn absent_or_unknown_falls_back_to_both() {
-        assert_eq!(ValueDisplay::from_config(None), ValueDisplay::Both);
-        assert_eq!(ValueDisplay::from_config(Some("weird")), ValueDisplay::Both);
+    fn absent_or_unknown_falls_back_to_grid_numeric() {
+        assert_eq!(ValueDisplay::from_config(None), ValueDisplay::GridNumeric);
+        assert_eq!(ValueDisplay::from_config(Some("weird")), ValueDisplay::GridNumeric);
         assert_eq!(ValueDisplay::from_config(Some("numeric")), ValueDisplay::Numeric);
         assert_eq!(ValueDisplay::from_config(Some("grid")), ValueDisplay::Grid);
+        assert_eq!(ValueDisplay::from_config(Some("bar")), ValueDisplay::Bar);
+        assert_eq!(
+            ValueDisplay::from_config(Some("grid+numeric")),
+            ValueDisplay::GridNumeric
+        );
+        assert_eq!(
+            ValueDisplay::from_config(Some("both")),
+            ValueDisplay::GridNumeric,
+            "the legacy spelling still reads"
+        );
     }
 }

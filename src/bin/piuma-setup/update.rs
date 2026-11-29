@@ -299,6 +299,12 @@ fn update_inner(state: &mut PiumaSetup, message: Message) -> Task<Message> {
         Message::VideoDimStrengthChanged(value) => {
             video_dim_mut(&mut state.config).strength = value.clamp(5, 100) as f32 / 100.0;
         }
+        Message::CursorEnabled(value) => {
+            cursor_mut(&mut state.config).enabled = value;
+        }
+        Message::CursorNoWarps(value) => {
+            cursor_mut(&mut state.config).no_warps = value;
+        }
         Message::GapMinChanged(value) => {
             // The sliders are mutually bounded; clamp here too so a
             // programmatic edit can never store min > max.
@@ -907,10 +913,16 @@ fn update_inner(state: &mut PiumaSetup, message: Message) -> Task<Message> {
             if section_index < state.config.sections.len() {
                 let section = &mut state.config.sections[section_index];
                 if sensor_index < section.sensors.len() {
-                    // `Both` is the absent default: keep the file minimal.
-                    let mode = value.to_ascii_lowercase();
-                    section.sensors[sensor_index].value_display =
-                        (mode != "both").then_some(mode);
+                    // "Grid + numeric" is the absent default: keep the
+                    // file minimal. The labels map here explicitly — the
+                    // picklist text is not the stored mode.
+                    let mode = match value.as_str() {
+                        "Numeric" => Some("numeric"),
+                        "Grid" => Some("grid"),
+                        "Bar" => Some("bar"),
+                        _ => None,
+                    };
+                    section.sensors[sensor_index].value_display = mode.map(str::to_string);
                 }
             }
         }

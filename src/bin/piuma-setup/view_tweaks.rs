@@ -67,6 +67,7 @@ pub(crate) fn tweaks_settings(state: &PiumaSetup) -> Element<'_, Message> {
         window_menu_card(state, pal),
         shadows_card(state, pal),
         borders_card(state, pal),
+        cursor_card(state, pal),
         screensaver_card(state, pal),
         video_dim_card(state, pal),
         glass_card(state, pal),
@@ -396,6 +397,33 @@ fn borders_card(state: &PiumaSetup, pal: Palette) -> Element<'_, Message> {
                  The first time the switch is turned on the fields are filled from the values \
                  Hyprland is using right now, so nothing changes until you edit one. Turning \
                  the tweak off (or quitting piuma) puts your own values back."
+            )
+            .size(BODY)
+            .style(muted_text(pal)),
+        ]
+        .spacing(10)
+        .width(Length::Fill),
+    )
+    .into()
+}
+
+/// `panel.tweaks.cursor`: stop Hyprland warping the pointer onto the
+/// window that takes focus.
+fn cursor_card(state: &PiumaSetup, pal: Palette) -> Element<'_, Message> {
+    let cursor = state.config.tweaks.as_ref().and_then(|t| t.cursor.as_ref());
+    let enabled = cursor.is_some_and(|c| c.enabled);
+    card(
+        pal,
+        column![
+            text("Cursor warps").size(16).style(fg_text(pal)),
+            toggler(enabled)
+                .label("Keep the pointer where it is when a window takes focus")
+                .on_toggle(Message::CursorEnabled),
+            text(
+                "While on, piuma writes Hyprland's cursor:no_warps (true by default): focusing \
+                 a window no longer moves the pointer to its centre. Turning the tweak off \
+                 puts your own value back. A Hyprland config reload resets it, so toggle the \
+                 tweak or restart piuma to re-apply."
             )
             .size(BODY)
             .style(muted_text(pal)),

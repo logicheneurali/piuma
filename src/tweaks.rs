@@ -55,6 +55,7 @@ pub fn sync(panel: &config::PanelConfig, clients: Option<&[WinRow]>) {
     sync_gaps(panel, clients);
     sync_shadows(panel);
     sync_borders(panel);
+    sync_cursor(panel);
 }
 
 /// Dynamic gaps: apply when the window count changed, restore Hyprland's
@@ -118,6 +119,7 @@ pub fn restore() {
     restore_gaps();
     restore_shadows();
     restore_borders();
+    restore_cursor();
 }
 
 fn restore_gaps() {
@@ -498,10 +500,102 @@ fn apply_borders(v: &BorderValues) -> bool {
         .is_ok_and(|out| out.status.success())
 }
 
+// ── cursor warps ────────────────────────────────────────────────────
+
+/// What the module wrote and what to put back for `cursor:no_warps`.
+#[derive(Default)]
+struct CursorState {
+    /// What piuma last wrote (`None` = it never overrode the option).
+    applied: Option<bool>,
+    /// The user's own value, captured before the first override.
+    restore: Option<bool>,
+}
+
+static CURSOR_STATE: Mutex<CursorState> = Mutex::new(CursorState {
+    applied: None,
+    restore: None,
+});
+
+/// Cursor warps: Hyprland moves the pointer onto the window that takes
+/// focus (its centre); `no_warps` keeps it where it is. Apply once,
+/// restore the user's own value when the tweak is off.
+fn sync_cursor(panel: &config::PanelConfig) {
+    let Some(no_warps) = panel
+        .tweaks
+        .as_ref()
+        .and_then(|t| t.cursor.as_ref())
+        .filter(|c| c.enabled)
+        .map(|c| c.no_warps)
+    else {
+        restore_cursor();
+        return;
+    };
+    let mut state = CURSOR_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if state.restore.is_none() {
+        // A failed capture (no hyprctl, mid-reload) is retried next tick
+        // instead of making the restore impossible.
+        state.restore = read_no_warps();
+        if state.restore.is_none() {
+            return;
+        }
+    }
+    if state.applied == Some(no_warps) {
+        return;
+    }
+    if apply_no_warps(no_warps) {
+        state.applied = Some(no_warps);
+    }
+}
+
+fn restore_cursor() {
+    let mut state = CURSOR_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if state.applied.take().is_none() {
+        return;
+    }
+    if let Some(own) = state.restore.take() {
+        apply_no_warps(own);
+    }
+}
+
+/// The user's current `cursor:no_warps`.
+fn read_no_warps() -> Option<bool> {
+    let out = std::process::Command::new("hyprctl")
+        .args(["-j", "getoption", "cursor:no_warps"])
+        .output()
+        .ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    v.get("bool")?.as_bool()
+}
+
+/// The Lua call that writes the option: `hyprctl keyword` does not exist
+/// in a Lua-configured compositor (same path as the other tweaks).
+fn cursor_lua(no_warps: bool) -> String {
+    format!("hl.config({{ cursor = {{ no_warps = {no_warps} }} }})")
+}
+
+fn apply_no_warps(no_warps: bool) -> bool {
+    std::process::Command::new("hyprctl")
+        .args(["eval", &cursor_lua(no_warps)])
+        .output()
+        .is_ok_and(|out| out.status.success())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{css, gap_for, gaps_for, gradient_from_hex, gradient_lua, window_count};
+    use super::{
+        css, cursor_lua, gap_for, gaps_for, gradient_from_hex, gradient_lua, window_count,
+    };
     use crate::windows::WinRow;
+
+    /// The cursor tweak's Lua call carries the bool the config asked for.
+    #[test]
+    fn the_cursor_call_carries_no_warps() {
+        assert_eq!(
+            cursor_lua(true),
+            "hl.config({ cursor = { no_warps = true } })"
+        );
+        assert!(cursor_lua(false).contains("no_warps = false"));
+    }
 
     /// The gap counts windows, not the floating popup menus X11 apps
     /// report as clients with no title (Steam's "Community" menu opened

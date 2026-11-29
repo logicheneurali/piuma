@@ -72,6 +72,42 @@ pub struct TweaksCfg {
     pub screensaver: Option<ScreensaverCfg>,
     pub video_dim: Option<VideoDimCfg>,
     pub glass: Option<GlassCfg>,
+    pub cursor: Option<CursorCfg>,
+}
+
+/// `panel.tweaks.cursor`: Hyprland's `cursor:no_warps`. Defaults mirror
+/// the bar (off, warps stopped once the tweak is on).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CursorCfg {
+    pub enabled: bool,
+    pub no_warps: bool,
+}
+
+impl Default for CursorCfg {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            no_warps: true,
+        }
+    }
+}
+
+/// The cursor block, created with the bar's defaults on first use.
+pub(crate) fn cursor_mut(config: &mut PiumaConfig) -> &mut CursorCfg {
+    config
+        .tweaks
+        .get_or_insert(TweaksCfg {
+            dynamic_gaps: None,
+            window_menu: None,
+            shadows: None,
+            borders: None,
+            screensaver: None,
+            video_dim: None,
+            glass: None,
+            cursor: None,
+        })
+        .cursor
+        .get_or_insert_with(CursorCfg::default)
 }
 
 /// `panel.tweaks.glass`: compositor blur behind piuma's surfaces and the
@@ -102,6 +138,7 @@ pub(crate) fn glass_mut(config: &mut PiumaConfig) -> &mut GlassCfg {
             screensaver: None,
             video_dim: None,
             glass: None,
+            cursor: None,
         })
         .glass
         .get_or_insert_with(GlassCfg::default)
@@ -136,6 +173,7 @@ pub(crate) fn screensaver_mut(config: &mut PiumaConfig) -> &mut ScreensaverCfg {
             screensaver: None,
             video_dim: None,
             glass: None,
+            cursor: None,
         })
         .screensaver
         .get_or_insert_with(ScreensaverCfg::default)
@@ -172,6 +210,7 @@ pub(crate) fn video_dim_mut(config: &mut PiumaConfig) -> &mut VideoDimCfg {
             screensaver: None,
             video_dim: None,
             glass: None,
+            cursor: None,
         })
         .video_dim
         .get_or_insert_with(VideoDimCfg::default)
@@ -215,6 +254,7 @@ pub(crate) fn borders_mut(config: &mut PiumaConfig) -> &mut BordersCfg {
             screensaver: None,
             video_dim: None,
             glass: None,
+            cursor: None,
         })
         .borders
         .get_or_insert_with(BordersCfg::default)
@@ -267,6 +307,7 @@ pub(crate) fn shadows_mut(config: &mut PiumaConfig) -> &mut ShadowsCfg {
             screensaver: None,
             video_dim: None,
             glass: None,
+            cursor: None,
         })
         .shadows
         .get_or_insert_with(ShadowsCfg::default)
@@ -340,6 +381,7 @@ pub(crate) fn dynamic_gaps_mut(config: &mut PiumaConfig) -> &mut DynamicGapsCfg 
             screensaver: None,
             video_dim: None,
             glass: None,
+            cursor: None,
         })
         .dynamic_gaps
         .get_or_insert_with(DynamicGapsCfg::default)
@@ -358,6 +400,7 @@ pub(crate) fn window_menu_mut(config: &mut PiumaConfig) -> &mut WindowMenuCfg {
             screensaver: None,
             video_dim: None,
             glass: None,
+            cursor: None,
         })
         .window_menu
         .get_or_insert_with(WindowMenuCfg::default)
@@ -574,7 +617,8 @@ pub struct Sensor {
     pub draw_graph: bool,
     /// Opt this sensor into the panel's value-change effect.
     pub effect: bool,
-    /// `value_display`: `numeric`, `grid` or `both`; absent = `both`.
+    /// `value_display`: `numeric`, `grid`, `bar` or `both`; absent =
+    /// `both`.
     pub value_display: Option<String>,
     /// `used_net*` grid reference (`scale_max`): `"12M"`, `"1.5G"`, …
     /// absent = the recent peak.
@@ -820,6 +864,12 @@ impl PiumaSetup {
                 dim.insert("minutes".to_string(), JsonValue::Number(vd.minutes.into()));
                 dim.insert("strength".to_string(), JsonValue::from(vd.strength as f64));
                 tw.insert("video_dim".to_string(), JsonValue::Object(dim));
+            }
+            if let Some(c) = &t.cursor {
+                let mut cur = Map::new();
+                cur.insert("enabled".to_string(), JsonValue::Bool(c.enabled));
+                cur.insert("no_warps".to_string(), JsonValue::Bool(c.no_warps));
+                tw.insert("cursor".to_string(), JsonValue::Object(cur));
             }
             if !tw.is_empty() {
                 panel.insert("tweaks".to_string(), JsonValue::Object(tw));
@@ -1402,6 +1452,18 @@ impl PiumaSetup {
                         }
                     })
                 }),
+                cursor: o.get("cursor").and_then(|v| {
+                    v.as_object().map(|v| {
+                        let d = CursorCfg::default();
+                        CursorCfg {
+                            enabled: v.get("enabled").and_then(JsonValue::as_bool).unwrap_or(false),
+                            no_warps: v
+                                .get("no_warps")
+                                .and_then(JsonValue::as_bool)
+                                .unwrap_or(d.no_warps),
+                        }
+                    })
+                }),
                 borders: o.get("borders").and_then(|v| {
                     v.as_object().map(|v| {
                         let d = BordersCfg::default();
@@ -1742,14 +1804,22 @@ impl PiumaSetup {
         // Graph toggle: absent = off (the config default).
         sensor.draw_graph = obj.get("draw_graph").and_then(|v| v.as_bool()).unwrap_or(false);
         sensor.effect = obj.get("effect").and_then(|v| v.as_bool()).unwrap_or(false);
-        // Absent or unknown = both (the bar's fallback); keeping an
-        // unknown value would only trip the pre-save check.
+        // Absent or unknown = grid+numeric (the bar's fallback); keeping
+        // an unknown value would only trip the pre-save check. The allowed
+        // list is the schema's own, so a new mode is never half-added.
+        // `both` is the legacy spelling: the file is written canonical.
         sensor.value_display = obj
             .get("value_display")
             .or_else(|| obj.get("percent_display"))
             .and_then(|v| v.as_str())
-            .filter(|mode| matches!(*mode, "numeric" | "grid" | "both"))
-            .map(str::to_string);
+            .filter(|mode| config::VALUE_DISPLAYS.contains(mode))
+            .map(|mode| {
+                if mode == "both" {
+                    "grid+numeric".to_string()
+                } else {
+                    mode.to_string()
+                }
+            });
         sensor.scale_max = obj
             .get("scale_max")
             .and_then(|v| v.as_str())

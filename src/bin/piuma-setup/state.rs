@@ -104,6 +104,10 @@ pub enum Message {
     VideoDimEnabled(bool),
     VideoDimMinutesChanged(u32),
     VideoDimStrengthChanged(i32),
+    /// The cursor-warps tweak: stop the pointer jumping to the focused
+    /// window.
+    CursorEnabled(bool),
+    CursorNoWarps(bool),
     /// Glass: blur + bar alpha.
     GlassEnabled(bool),
     /// 5..=100, stored as 0.05..=1.0.

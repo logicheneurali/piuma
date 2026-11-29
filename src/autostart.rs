@@ -60,6 +60,57 @@ static PENDING: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(No
 /// shows the OSD.
 static FAILURES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
+/// The marker name for a login session: `piuma-autostart-<id>.done`,
+/// or the plain name when no session manager gives an id (the runtime
+/// dir is per-login on systemd/elogind). Pure, so it is tested.
+fn marker_name(session: Option<&str>) -> String {
+    match session.filter(|id| !id.is_empty()) {
+        Some(id) => {
+            let clean: String = id
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+                .collect();
+            format!("piuma-autostart-{clean}.done")
+        }
+        None => "piuma-autostart.done".to_string(),
+    }
+}
+
+/// The runtime dir holding the marker (`None` = no `XDG_RUNTIME_DIR`:
+/// the gate is skipped and the launch behaves like before).
+fn marker_dir() -> Option<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Whether this login session already ran the autostart pass: the bar
+/// belongs to the session, not to its own process — a reload (the
+/// setup restarts piuma) or any restart within the login must not
+/// launch the applications again.
+pub fn launched_this_session() -> bool {
+    let Some(dir) = marker_dir() else { return false };
+    dir.join(marker_name(std::env::var("XDG_SESSION_ID").ok().as_deref()))
+        .exists()
+}
+
+/// Mark the session as launched and drop markers left by earlier
+/// logins (the runtime dir can survive a logout with lingering).
+fn mark_launched() {
+    let Some(dir) = marker_dir() else { return };
+    let name = marker_name(std::env::var("XDG_SESSION_ID").ok().as_deref());
+    let _ = std::fs::write(dir.join(&name), b"launched");
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let file = entry.file_name();
+            let file = file.to_string_lossy();
+            if file.starts_with("piuma-autostart") && file != name {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
 /// Keep the config's selection (`panel.autostart_disabled`) until the
 /// bar asks for the launch.
 pub fn defer(disabled: Vec<String>) {
@@ -69,10 +120,13 @@ pub fn defer(disabled: Vec<String>) {
 }
 
 /// Launch every eligible autostart entry on a background thread (the
-/// first tick calls this); a no-op after the first time.
+/// first tick calls this); a no-op after the first time. The session
+/// marker is written here, not at `defer`: a start that dies before the
+/// first tick leaves the session unclaimed and the next start retries.
 pub fn launch_pending() {
     let disabled = PENDING.lock().ok().and_then(|mut slot| slot.take());
     let Some(disabled) = disabled else { return };
+    mark_launched();
     let _ = std::thread::Builder::new()
         .name("piuma-autostart".to_string())
         .spawn(move || run(disabled));
@@ -606,6 +660,16 @@ pub mod editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The session marker is keyed by the logind session id, with the
+    /// plain name when there is none; the id is sanitised for a file.
+    #[test]
+    fn the_session_marker_is_keyed_by_the_login() {
+        assert_eq!(marker_name(Some("2")), "piuma-autostart-2.done");
+        assert_eq!(marker_name(Some("")), "piuma-autostart.done");
+        assert_eq!(marker_name(None), "piuma-autostart.done");
+        assert_eq!(marker_name(Some("a/b c")), "piuma-autostart-abc.done");
+    }
 
     /// `Terminal=true` is the TUI flag the launcher wraps in a terminal.
     #[test]

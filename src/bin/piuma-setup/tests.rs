@@ -330,7 +330,7 @@ fn value_effect_and_sensor_optin_roundtrip() {
 }
 
 /// `value_display` survives a load/save and piuma accepts the result;
-/// absent stays absent (the bar reads "both").
+/// absent stays absent (the bar reads the grid+numeric default).
 #[test]
 fn value_display_roundtrips() {
     let json = r##"{"panel":{"sections":[{"sensors":[
@@ -345,6 +345,36 @@ fn value_display_roundtrips() {
     let out: JsonValue = serde_json::from_str(&saved).expect("saved JSON must parse");
     assert_eq!(out["panel"]["sections"][0]["sensors"][0]["value_display"], "grid");
     serde_json::from_str::<config::Config>(&saved).expect("piuma must accept the saved config");
+
+    // `bar` is a first-class mode too: it used to be dropped to `both`
+    // by this loader, losing the choice on the next save.
+    state
+        .load_from_json(r##"{"panel":{"sections":[{"sensors":[
+          {"name":"VOL","value_display":"bar","source":{"type":"perc_volume","device":"default"}}]}]}}"##)
+        .expect("bar config must load");
+    assert_eq!(
+        state.config.sections[0].sensors[0].value_display.as_deref(),
+        Some("bar"),
+        "bar must not fall back to both"
+    );
+    let saved = state.serialize().expect("serialize must succeed");
+    let out: JsonValue = serde_json::from_str(&saved).expect("saved JSON must parse");
+    assert_eq!(out["panel"]["sections"][0]["sensors"][0]["value_display"], "bar");
+    assert!(
+        config::validate_config(&serde_json::from_str(&saved).unwrap()).is_empty(),
+        "the bar mode must pass the schema check"
+    );
+
+    // The legacy `both` is spelled `grid+numeric` on the next save.
+    state
+        .load_from_json(r##"{"panel":{"sections":[{"sensors":[
+          {"name":"MEM","value_display":"both","source":{"type":"perc_mem"}}]}]}}"##)
+        .expect("legacy config must load");
+    assert_eq!(
+        state.config.sections[0].sensors[0].value_display.as_deref(),
+        Some("grid+numeric"),
+        "the legacy value is canonicalised on load"
+    );
 
     state
         .load_from_json(r##"{"panel":{"sections":[{"sensors":[
@@ -878,6 +908,37 @@ fn screensaver_tweaks_roundtrip() {
         .expect("the block must reach the bar");
     assert!(saver.enabled);
     assert_eq!(saver.minutes, 120, "clamped to the bar's range");
+    assert!(config::validate_config(&parsed).is_empty());
+}
+
+/// The cursor-warps block: first touch seeds the bar's defaults (off,
+/// warps stopped once enabled) and the saved shape parses back into the
+/// bar's own config.
+#[test]
+fn cursor_tweaks_roundtrip() {
+    let mut s = test_state();
+    let _ = update(&mut s, Message::CursorEnabled(true));
+    let parsed: config::Config = serde_json::from_str(&s.serialize().unwrap()).unwrap();
+    assert_eq!(
+        parsed
+            .panel
+            .tweaks
+            .as_ref()
+            .and_then(|t| t.cursor.as_ref())
+            .map(|c| (c.enabled, c.no_warps)),
+        Some((true, true)),
+        "first touch seeds the bar's defaults"
+    );
+
+    let _ = update(&mut s, Message::CursorNoWarps(false));
+    let parsed: config::Config = serde_json::from_str(&s.serialize().unwrap()).unwrap();
+    let cursor = parsed
+        .panel
+        .tweaks
+        .as_ref()
+        .and_then(|t| t.cursor.as_ref())
+        .expect("the block must reach the bar");
+    assert!(!cursor.no_warps);
     assert!(config::validate_config(&parsed).is_empty());
 }
 

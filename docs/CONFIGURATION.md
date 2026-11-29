@@ -105,7 +105,11 @@ burst. An entry with `Terminal=true` (a TUI application) runs inside a
 terminal emulator: `$TERMINAL` when the session sets it, otherwise the
 first of `kitty`, `foot`, `alacritty`, `konsole`, `xterm` found on
 `$PATH`. A program that dies right after the spawn (a missing binary
-exits 127 at once) is reported in the bar's OSD card. Absent (the
+exits 127 at once) is reported in the bar's OSD card. The launch
+belongs to the **login session**: a reload or restart of the bar within
+the same login (the setup's *Reload Piuma* included) does not launch
+the applications again — the marker lives in `$XDG_RUNTIME_DIR`, keyed
+by the logind session id, and a new login starts fresh. Absent (the
 default) the feature is dormant — nothing is scanned or spawned. The
 toggle lives in piuma-setup's *Panel Settings* card.
 
@@ -608,6 +612,7 @@ dispatch).
   },
   "screensaver": { "enabled": true, "minutes": 10 },
   "video_dim": { "enabled": true, "minutes": 2, "strength": 0.6 },
+  "cursor": { "enabled": true, "no_warps": true },
   "glass": { "enabled": true, "opacity": 0.35 }
 }
 ```
@@ -649,6 +654,13 @@ player that reports neither a video role nor MPRIS is not detected (mpv
 needs `audio-set-media-role=yes`), and a video whose window is on
 another workspace is left alone. Off by default; `caffeine` keeps it
 away like the screensaver.
+
+**Cursor warps** (`cursor`) stops Hyprland from moving the pointer onto
+the window that takes focus (its centre). While the tweak is on, piuma
+writes `cursor:no_warps` (`true` by default) through the compositor's
+Lua config and turning it off puts your own value back. A Hyprland
+config reload resets the option: toggle the tweak or restart piuma to
+re-apply it. Off by default.
 
 **Dynamic gaps** shrink Hyprland's gaps as more windows open. The gap
 to the screen edge (`general:gaps_out`) follows the configured value:
@@ -756,3 +768,9 @@ Sensor sources use the smallest practical set of tools:
 - **Hyprland** (`hyprctl`): `window`, `workspace` — the only
   compositor-specific sensors, by design.
 - **Yours**: `command` (any POSIX shell), `env_var`, `static_text` (Text/Icon).
+
+The three `*_battery` sources share one battery and lead their text with
+a 4 px amber LED, shown **only while the battery supplies the machine**
+(`Discharging`, at 33% opacity). On the charger (`Charging`, `Full`,
+`Not charging`) there is no LED at all; no battery or no readable
+`status` = no LED either.

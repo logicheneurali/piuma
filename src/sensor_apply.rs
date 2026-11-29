@@ -381,6 +381,7 @@ pub(crate) fn apply_read(panel: &mut Panel, data: sensor_runner::Reads) -> Vec<C
                     workspaces: workspace_buttons,
                     taskbar: taskbar_icons,
                     media: read.media,
+                    battery: read.battery,
                     value_display: crate::panel::ValueDisplay::from_config(
                         s.value_display.as_deref(),
                     ),

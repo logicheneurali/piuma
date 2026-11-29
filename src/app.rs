@@ -117,10 +117,15 @@ pub(crate) fn run() -> Result<(), iced_exwlshell::Error> {
 
     // Roadmap N2: launch the freedesktop autostart applications with the
     // bar (background thread; dormant unless the config enables it).
-    // The config's per-app selection is pruned against the live
-    // directories first — a removed .desktop must not outlive its file —
-    // and the config is rewritten (atomically) before anything launches.
-    if config.panel.autostart.unwrap_or(false) {
+    // The launch belongs to the login session: a reload or restart of
+    // the bar (the setup restarts it) must not run the applications
+    // again — the marker lives in $XDG_RUNTIME_DIR, keyed by the logind
+    // session.
+    if config.panel.autostart.unwrap_or(false) && !autostart::launched_this_session() {
+        // The config's per-app selection is pruned against the live
+        // directories first — a removed .desktop must not outlive its
+        // file — and the config is rewritten (atomically) before
+        // anything launches.
         let current = config.panel.autostart_disabled.clone().unwrap_or_default();
         let pruned = autostart::prune_disabled(&autostart::existing_files(), &current);
         if pruned != current {

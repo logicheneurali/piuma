@@ -661,7 +661,8 @@ pub(crate) fn sensor_view<'a>(
         let current = match sensor.value_display.as_deref() {
             Some("numeric") => "Numeric",
             Some("grid") => "Grid",
-            _ => "Both",
+            Some("bar") => "Bar",
+            _ => "Grid + numeric",
         };
         form_cell(
             "Value display",
@@ -669,7 +670,8 @@ pub(crate) fn sensor_view<'a>(
                 vec![
                     "Numeric".to_string(),
                     "Grid".to_string(),
-                    "Both".to_string(),
+                    "Bar".to_string(),
+                    "Grid + numeric".to_string(),
                 ],
                 Some(current.to_string()),
                 move |value: String| {
