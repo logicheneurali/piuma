@@ -230,6 +230,9 @@ pub enum Message {
     /// A pointer event on the modal's dim backdrop: swallowed (the modal
     /// stays open and the editor underneath is never touched).
     ModalBackdrop,
+    /// A colour swatch was pressed: opens that field's inline picker, or
+    /// closes it when it is already the open one.
+    ColorPickerToggled(String),
     /// Opens the threshold colour-rules editor for one sensor (the "…"
     /// right of the Text colour field).
     ColorRulesPressed(usize, usize),
@@ -439,6 +442,9 @@ pub struct PiumaSetup {
     pub(crate) snapshot: String,
     /// Modal dialog stacked over the view, when one is open.
     pub(crate) modal: Option<Modal>,
+    /// The colour field whose inline picker is open (its config path, or
+    /// `rules:<i>` in the colour-rules dialog): one at a time.
+    pub(crate) color_picker: Option<String>,
     /// Values piuma would ignore or clamp (`config::validate_config` on
     /// what Save would write): recomputed after every message, so the
     /// red fields, the section frames and the save guard stay live.
@@ -500,6 +506,7 @@ impl PiumaSetup {
             current_file: DEFAULT_FILE.to_string(),
             snapshot: String::new(),
             modal: None,
+            color_picker: None,
             validation: Vec::new(),
             wallpaper_files: scan_wallpaper_dirs(&wallpaper_dirs()),
             wallpaper_thumbs: HashMap::new(),
@@ -720,6 +727,11 @@ impl PiumaSetup {
             .iter()
             .find(|e| e.path == path)
             .map(|e| e.message.as_str())
+    }
+
+    /// Whether the colour picker of `key` is the open one.
+    pub(crate) fn color_open(&self, key: &str) -> bool {
+        self.color_picker.as_deref() == Some(key)
     }
 
     /// Number of invalid values inside section `index` (and its sensors):

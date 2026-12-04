@@ -48,4 +48,8 @@ a **Duplicate** button clones a section (sensors included) right below it.
 The Sections tab has a filter over section titles and the sensors' name,
 description or source type. Every colour field carries the current
 palette's tones as one-click chips, so matching a colour never means
-retyping a hex value.
+retyping a hex value. Clicking a field's swatch opens its inline picker:
+a large preview over the alpha checkerboard plus **R/G/B/A sliders**
+(0–255, applied live) and the hex field above stays the manual entry
+(`#rgb`, `#rrggbb`, `#rrggbbaa` or `r g b a` floats); one picker is open
+at a time and a second click on the swatch closes it.

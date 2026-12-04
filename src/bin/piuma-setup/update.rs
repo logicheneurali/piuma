@@ -761,6 +761,7 @@ fn update_inner(state: &mut PiumaSetup, message: Message) -> Task<Message> {
                 }
             }
             state.modal = None;
+            state.color_picker = None;
         }
         Message::SensorSourceTypeChanged(section_index, sensor_index, value) => {
             if section_index < state.config.sections.len() {
@@ -1063,6 +1064,7 @@ fn update_inner(state: &mut PiumaSetup, message: Message) -> Task<Message> {
                     sensor.source_type = kind;
                 }
                 state.modal = None;
+                state.color_picker = None;
             }
         }
         Message::LayoutDeletePressed(key) => {
@@ -1296,8 +1298,18 @@ fn update_inner(state: &mut PiumaSetup, message: Message) -> Task<Message> {
             None => {}
         },
         Message::ModalBackdrop => {}
+        Message::ColorPickerToggled(key) => {
+            // One picker at a time: pressing the open field's swatch
+            // closes it, any other swatch moves it there.
+            state.color_picker = if state.color_picker.as_deref() == Some(key.as_str()) {
+                None
+            } else {
+                Some(key)
+            };
+        }
         Message::ModalCancel => {
             state.modal = None;
+            state.color_picker = None;
             state.pending_close = None;
         }
         // Handled by the wrapper before this match: Enter is only a
@@ -1313,6 +1325,7 @@ fn update_inner(state: &mut PiumaSetup, message: Message) -> Task<Message> {
         }
         Message::CloseDiscard => {
             state.modal = None;
+            state.color_picker = None;
             return close_window(state);
         }
         Message::Undo => {

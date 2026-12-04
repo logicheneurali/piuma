@@ -267,19 +267,11 @@ fn shadows_card(state: &PiumaSetup, pal: Palette) -> Element<'_, Message> {
                     ),
                     (
                         "Color",
-                        color_control(pal,
-                            color,
-                            err("panel.tweaks.shadows.color"),
-                            Message::ShadowColorChanged,
-                        ),
+                        color_control(state, pal, color, "panel.tweaks.shadows.color", Message::ShadowColorChanged),
                     ),
                     (
                         "Inactive color",
-                        color_control(pal,
-                            inactive,
-                            err("panel.tweaks.shadows.color_inactive"),
-                            Message::ShadowInactiveColorChanged,
-                        ),
+                        color_control(state, pal, inactive, "panel.tweaks.shadows.color_inactive", Message::ShadowInactiveColorChanged),
                     ),
                     (
                         "Offset X",
@@ -373,19 +365,11 @@ fn borders_card(state: &PiumaSetup, pal: Palette) -> Element<'_, Message> {
                     ),
                     (
                         "Active color",
-                        color_control(pal,
-                            active,
-                            err("panel.tweaks.borders.active"),
-                            Message::BorderActiveChanged,
-                        ),
+                        color_control(state, pal, active, "panel.tweaks.borders.active", Message::BorderActiveChanged),
                     ),
                     (
                         "Inactive color",
-                        color_control(pal,
-                            inactive,
-                            err("panel.tweaks.borders.inactive"),
-                            Message::BorderInactiveChanged,
-                        ),
+                        color_control(state, pal, inactive, "panel.tweaks.borders.inactive", Message::BorderInactiveChanged),
                     ),
                 ]),
                 None,
@@ -600,11 +584,7 @@ fn screen_corners_card(state: &PiumaSetup, pal: Palette) -> Element<'_, Message>
                 form_grid(vec![
                     (
                         "Corner Color",
-                        color_control(pal,
-                            corners.map_or("", |c| c.color.as_str()),
-                            state.field_err("panel.screen_corners.color"),
-                            Message::CornersColorChanged,
-                        ),
+                        color_control(state, pal, corners.map_or("", |c| c.color.as_str()), "panel.screen_corners.color", Message::CornersColorChanged),
                     ),
                     (
                         "Corner Radius",

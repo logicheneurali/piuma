@@ -115,6 +115,7 @@ fn fixture() -> PiumaSetup {
         current_file: "piuma.json".to_string(),
         snapshot: String::new(),
         modal: None,
+        color_picker: None,
         validation: Vec::new(),
         wallpaper_files: Vec::new(),
         wallpaper_thumbs: std::collections::HashMap::new(),
@@ -2312,4 +2313,20 @@ fn the_modal_backdrop_swallows_clicks() {
         before,
         "no editor value changed"
     );
+}
+
+/// The colour picker opens one field at a time and toggles closed; any
+/// modal close clears it.
+#[test]
+fn the_color_picker_opens_one_field_at_a_time() {
+    let mut s = fixture();
+    let _ = update(&mut s, Message::ColorPickerToggled("a".into()));
+    assert!(s.color_open("a") && !s.color_open("b"));
+    let _ = update(&mut s, Message::ColorPickerToggled("b".into()));
+    assert!(s.color_open("b") && !s.color_open("a"));
+    let _ = update(&mut s, Message::ColorPickerToggled("b".into()));
+    assert!(!s.color_open("b"));
+    let _ = update(&mut s, Message::ColorPickerToggled("a".into()));
+    let _ = update(&mut s, Message::ModalCancel);
+    assert!(!s.color_open("a"), "closing a modal clears the picker");
 }

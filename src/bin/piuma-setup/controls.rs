@@ -20,7 +20,7 @@ use crate::style::{
     text_input_style, Palette, BODY, ERROR_RED, LABEL_WIDTH,
 };
 use crate::model::{PiumaConfig, Section, Sensor};
-use crate::state::Message;
+use crate::state::{Message, PiumaSetup};
 
 
 /// One label + control pair filling half of a form row.
@@ -547,24 +547,47 @@ pub(crate) fn swatch(color: Color, invalid: bool) -> Element<'static, Message> {
 }
 
 /// Colour input filling its cell, without override controls (see
-/// [`color_control_over`]): the palette chips are included.
+/// [`color_control_over`]): the palette chips are included. The swatch
+/// opens the inline picker (preview + R/G/B/A sliders) for this field.
 pub(crate) fn color_control<'a>(
+    state: &'a PiumaSetup,
     pal: Palette,
     value: &'a str,
-    invalid: Option<&'a str>,
+    path: &str,
     on_input: impl Fn(String) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
-    color_control_inner(Some(pal), value, invalid, None, on_input, None)
+    color_control_inner(
+        Some(pal),
+        value,
+        state.field_err(path),
+        None,
+        FieldPicker { key: path, open: state.color_open(path) },
+        on_input,
+        None,
+    )
 }
 
 /// Colour input without the palette chips: the colour-rules dialog packs
 /// several fields per card, where a chip strip would double the height.
+/// The draft rows are not in the config yet: the parser names a bad
+/// value live.
 pub(crate) fn color_control_plain<'a>(
+    state: &'a PiumaSetup,
     value: &'a str,
-    invalid: Option<&'a str>,
+    key: &str,
     on_input: impl Fn(String) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
-    color_control_inner(None, value, invalid, None, on_input, None)
+    let invalid = (!value.trim().is_empty() && config::parse_color(value).is_err())
+        .then_some("not a valid colour (#rgb, #rrggbb, #rrggbbaa)");
+    color_control_inner(
+        None,
+        value,
+        invalid,
+        None,
+        FieldPicker { key, open: state.color_open(key) },
+        on_input,
+        None,
+    )
 }
 
 /// Colour input filling its cell: text field, a large alpha-aware swatch
@@ -575,28 +598,51 @@ pub(crate) fn color_control_plain<'a>(
 /// the tones of the bar's own scheme sit below the field as one-click
 /// chips, so matching a colour never means copying a hex value by hand.
 pub(crate) fn color_control_over<'a>(
+    state: &'a PiumaSetup,
     pal: Palette,
     value: &'a str,
-    invalid: Option<&'a str>,
+    path: &str,
     inherited: Option<&'a str>,
     on_input: impl Fn(String) -> Message + Clone + 'a,
     on_reset: Option<Message>,
 ) -> Element<'a, Message> {
-    color_control_inner(Some(pal), value, invalid, inherited, on_input, on_reset)
+    color_control_inner(
+        Some(pal),
+        value,
+        state.field_err(path),
+        inherited,
+        FieldPicker { key: path, open: state.color_open(path) },
+        on_input,
+        on_reset,
+    )
 }
 
-/// The colour field itself; `pal` adds the chip strip.
+/// The colour field's picker door: its key (what the toggle message
+/// carries) and whether this field is the open one.
+struct FieldPicker<'a> {
+    key: &'a str,
+    open: bool,
+}
+
+/// The colour field itself; `pal` adds the chip strip, `open` swaps it
+/// for the inline picker (one open field at a time, see `key`).
 fn color_control_inner<'a>(
     pal: Option<Palette>,
     value: &'a str,
     invalid: Option<&'a str>,
     inherited: Option<&'a str>,
+    picker: FieldPicker<'_>,
     on_input: impl Fn(String) -> Message + Clone + 'a,
     on_reset: Option<Message>,
 ) -> Element<'a, Message> {
+    let (key, open) = (picker.key, picker.open);
     let error_color = ERROR_RED;
     let parsed = config::parse_color(value).ok();
-    let swatch_color = parsed.unwrap_or_else(|| hex_color(value));
+    // An empty (or invalid) field starts from the colour it inherits:
+    // the picker then opens on what the bar would really draw.
+    let swatch_color = parsed
+        .or_else(|| inherited.and_then(|i| config::parse_color(i).ok()))
+        .unwrap_or_else(|| hex_color(value));
     let alpha = parsed.map(|c| c.a).unwrap_or(1.0);
     let placeholder = inherited
         .filter(|i| !i.trim().is_empty())
@@ -610,9 +656,17 @@ fn color_control_inner<'a>(
             }
             style
         });
+    let swatch_button = button(swatch(swatch_color, invalid.is_some()))
+        .on_press(Message::ColorPickerToggled(key.to_string()))
+        .padding(0)
+        .style(|_t: &Theme, _s| button::Style {
+            background: None,
+            border: Border::default(),
+            ..button::Style::default()
+        });
     let mut row = Row::new()
         .push(field)
-        .push(swatch(swatch_color, invalid.is_some()));
+        .push(swatch_button);
     if alpha < 0.999 {
         row = row.push(text(format!("{:.0}%", alpha * 100.0)).size(10));
     }
@@ -632,20 +686,136 @@ fn color_control_inner<'a>(
         .spacing(6)
         .align_y(Alignment::Center)
         .width(Length::Fill);
-    let chips: Option<Element<'a, Message>> = pal.map(|pal| {
-        let mut row = Row::new().spacing(4).align_y(Alignment::Center);
-        // The card tone is the form's own surface: a chip would be
-        // invisible. The muted text is the useful fifth tone.
-        for tone in [pal.bg, pal.fg, pal.muted, pal.accent, pal.accent_hover] {
-            row = row.push(palette_chip(pal, tone, &color_hex(tone), on_input.clone()));
-        }
-        row.into()
-    });
+    let chips: Option<Element<'a, Message>> = if open {
+        // The picker takes the field's second line while it is open.
+        None
+    } else {
+        pal.map(|pal| {
+            let mut row = Row::new().spacing(4).align_y(Alignment::Center);
+            // The card tone is the form's own surface: a chip would be
+            // invisible. The muted text is the useful fifth tone.
+            for tone in [pal.bg, pal.fg, pal.muted, pal.accent, pal.accent_hover] {
+                row = row.push(palette_chip(pal, tone, &color_hex(tone), on_input.clone()));
+            }
+            row.into()
+        })
+    };
     let mut column = Column::new().push(field);
-    if let Some(chips) = chips {
+    if open {
+        column = column
+            .push(color_picker(pal, swatch_color, on_input.clone()))
+            .spacing(6);
+    } else if let Some(chips) = chips {
         column = column.push(chips).spacing(4);
     }
     invalid_under(column.width(Length::Fill).into(), invalid)
+}
+
+/// The inline picker opened by the swatch: a large alpha-aware preview
+/// and R/G/B/A sliders (0–255) writing the hex live through the field's
+/// own message. The text field above stays the manual entry.
+fn color_picker<'a>(
+    pal: Option<Palette>,
+    color: Color,
+    on_input: impl Fn(String) -> Message + Clone + 'a,
+) -> Element<'a, Message> {
+    let channel = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as i32;
+    let (r, g, b, a) = (
+        channel(color.r),
+        channel(color.g),
+        channel(color.b),
+        channel(color.a),
+    );
+    let emit = {
+        let on_input = on_input.clone();
+        move |rgba: [i32; 4]| {
+            on_input(color_hex(Color::from_rgba(
+                rgba[0] as f32 / 255.0,
+                rgba[1] as f32 / 255.0,
+                rgba[2] as f32 / 255.0,
+                rgba[3] as f32 / 255.0,
+            )))
+        }
+    };
+    let preview = Row::new()
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .push(swatch_sized(color, 56.0, 26.0))
+        .push(text(color_hex(color)).size(10))
+        .push(text(format!("{:.0}%", a as f32 / 255.0 * 100.0)).size(10));
+    // Two columns: R/B on the left, G/A on the right.
+    let left = Column::new()
+        .spacing(4)
+        .width(Length::Fill)
+        .push(channel_row("R", r, {
+            let emit = emit.clone();
+            move |value| emit([value, g, b, a])
+        }))
+        .push(channel_row("B", b, {
+            let emit = emit.clone();
+            move |value| emit([r, g, value, a])
+        }));
+    let right = Column::new()
+        .spacing(4)
+        .width(Length::Fill)
+        .push(channel_row("G", g, {
+            let emit = emit.clone();
+            move |value| emit([r, value, b, a])
+        }))
+        .push(channel_row("A", a, {
+            let emit = emit.clone();
+            move |value| emit([r, g, b, value])
+        }));
+    let body = Column::new()
+        .spacing(6)
+        .width(Length::Fill)
+        .push(preview)
+        .push(
+            Row::new()
+                .spacing(12)
+                .width(Length::Fill)
+                .push(left)
+                .push(right),
+        );
+    let panel = container(body).padding(8).width(Length::Fill);
+    match pal {
+        Some(pal) => panel.style(inset_style(pal)).into(),
+        None => panel
+            .style(|_t: &Theme| container::Style {
+                background: Some(Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.05))),
+                border: Border {
+                    width: 1.0,
+                    color: Color::from_rgba(1.0, 1.0, 1.0, 0.10),
+                    radius: 6.0.into(),
+                },
+                ..container::Style::default()
+            })
+            .into(),
+    }
+}
+
+/// One R/G/B/A slider row of the picker.
+fn channel_row<'a>(
+    label: &'static str,
+    value: i32,
+    on: impl Fn(i32) -> Message + 'a,
+) -> Element<'a, Message> {
+    Row::new()
+        .spacing(4)
+        .align_y(Alignment::Center)
+        .width(Length::Fill)
+        .push(text(label).size(10).width(Length::Fixed(10.0)))
+        .push(Slider::new(0..=255, value, on).width(Length::Fill))
+        .push(text(value.to_string()).size(10).width(Length::Fixed(24.0)))
+        .into()
+}
+
+/// The alpha-aware swatch at an explicit size (the picker's preview).
+fn swatch_sized(color: Color, w: f32, h: f32) -> Element<'static, Message> {
+    canvas(Swatch { color, invalid: false })
+        .width(w)
+        .height(h)
+        .into()
 }
 
 /// One palette tone as a clickable chip: clicking it writes the hex
@@ -1180,4 +1350,31 @@ pub(crate) fn theme_cell(
         }
     })
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The picker writes the hex forms the config parser reads back: the
+    /// round-trip keeps every channel, alpha included.
+    #[test]
+    fn the_picker_hex_round_trips_through_the_parser() {
+        for (r, g, b, a) in [
+            (0u8, 0, 0, 255u8),
+            (0x33, 0x66, 0x99, 0x80),
+            (255, 255, 255, 0),
+        ] {
+            let color = Color::from_rgba(
+                r as f32 / 255.0,
+                g as f32 / 255.0,
+                b as f32 / 255.0,
+                a as f32 / 255.0,
+            );
+            let parsed = config::parse_color(&color_hex(color)).expect("hex must parse");
+            let got = |c: f32| (c * 255.0).round() as u8;
+            assert_eq!((got(parsed.r), got(parsed.g)), (r, g));
+            assert_eq!((got(parsed.b), got(parsed.a)), (b, a));
+        }
+    }
 }

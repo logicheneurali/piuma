@@ -3,7 +3,6 @@
 use iced::widget::text::Style as TextStyle;
 use iced::widget::{button, column, container, mouse_area, scrollable, text, Row};
 use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
-use crate::config;
 use crate::icons;
 use crate::controls::*;
 use crate::model::*;
@@ -457,14 +456,9 @@ pub(crate) fn modal_card(state: &PiumaSetup) -> Element<'_, Message> {
                         .push(input("min", &rule.min, move |value| Message::ColorRuleMinChanged(i, value))
                             .width(Length::Fixed(90.0)))
                         .push(color_control_plain(
+                            state,
                             &rule.color,
-                            // Draft rows are not in the config yet: the same
-                            // parser names the bad value live in the popup.
-                            if config::parse_color(&rule.color).is_err() {
-                                Some("not a valid colour (#rgb, #rrggbb, #rrggbbaa)")
-                            } else {
-                                None
-                            },
+                            &format!("rules:{i}"),
                             move |value| Message::ColorRuleColorChanged(i, value),
                         ))
                         .push(
