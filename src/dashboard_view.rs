@@ -671,9 +671,11 @@ fn slider_style(style: SliderStyle, status: iced::widget::slider::Status) -> ice
     let _ = status;
     iced::widget::slider::Style {
         rail: iced::widget::slider::Rail {
+            // `.0` is the rail left of the handle (the active part),
+            // `.1` the rest: swapped, a 10% value lit the other 90%.
             backgrounds: (
-                Background::Color(style.track),
                 Background::Color(style.active),
+                Background::Color(style.track),
             ),
             width: 3.0,
             border: Border {
