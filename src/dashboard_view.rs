@@ -152,6 +152,17 @@ fn left_column<'a>(
         })
         .unwrap_or("N/A");
     let bluetooth = truncate_chars(probe.map(|p| p.bluetooth.as_str()).unwrap_or("N/A"), 20);
+    // How many of the session tweaks are on: the tile opens the same menu
+    // the `tweaks` sensor does, so it also reports the state they are in.
+    let tweaks_on = crate::tweaks::Tweak::ALL
+        .iter()
+        .filter(|tweak| crate::tweaks::enabled(&panel.config.panel, **tweak))
+        .count();
+    let tweaks_value = if tweaks_on == 0 {
+        "Off".to_string()
+    } else {
+        format!("{tweaks_on} on")
+    };
     let controls = column![
         row![
             tile("Power profile", profile, false, Action::PowerProfile, st, font),
@@ -175,6 +186,11 @@ fn left_column<'a>(
                 font,
             ),
             tile("Lock", "Lock now", false, Action::Lock, st, font),
+        ]
+        .spacing(8),
+        row![
+            tile("Tweaks", &tweaks_value, tweaks_on > 0, Action::Tweaks, st, font),
+            tile("Session", "Power menu", false, Action::Power, st, font),
         ]
         .spacing(8),
     ]

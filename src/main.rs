@@ -1793,6 +1793,16 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                 let closed = dashboard::close(panel);
                 Command::batch([closed, screensaver::show(panel)])
             }
+            // The two menus the bar's own sensors open: the dashboard is
+            // a launcher for them, so it steps aside first.
+            dashboard::Action::Tweaks => {
+                let closed = dashboard::close(panel);
+                Command::batch([closed, tweaks_menu::open(panel)])
+            }
+            dashboard::Action::Power => {
+                let closed = dashboard::close(panel);
+                Command::batch([closed, power_menu::open(panel)])
+            }
             dashboard::Action::PlayPause => {
                 mpris::play_pause();
                 Command::none()

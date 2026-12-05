@@ -50,6 +50,10 @@ pub(crate) enum Action {
     Caffeine,
     Bluetooth,
     Lock,
+    /// Open the tweaks menu (the same surface the `tweaks` sensor opens).
+    Tweaks,
+    /// Open the session menu: lock, log out, suspend, reboot, shut down.
+    Power,
     PlayPause,
     Previous,
     Next,
