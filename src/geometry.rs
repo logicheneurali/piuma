@@ -144,6 +144,7 @@ pub(crate) fn panel_size(
     // monitor's size.
     let all = config.panel.output.as_deref() == Some("all");
     let fill = iced_exwlshell::settings::Extent::Fill;
+    let gap = panel_gap(config);
     let (width, height) = if vertical {
         (
             iced_exwlshell::settings::Extent::px(thickness),
@@ -154,12 +155,37 @@ pub(crate) fn panel_size(
         )
     } else {
         (
-            if all { fill } else { iced_exwlshell::settings::Extent::px(screen_width) },
+            if all {
+                // Mirror mode binds the surface to whatever output it
+                // lands on, so the width must stay `Fill`: its ends
+                // cannot be inset there (see `panel_inset`).
+                fill
+            } else {
+                // The floating bar keeps its ends off the screen too:
+                // only the anchored edge is pinned, so the compositor
+                // centres this narrower surface.
+                iced_exwlshell::settings::Extent::px(
+                    screen_width.saturating_sub(2 * gap).max(1),
+                )
+            },
             iced_exwlshell::settings::Extent::px(thickness),
         )
     };
 
     iced_exwlshell::settings::LayerSize { width, height }
+}
+
+/// Where the bar's surface starts inside its output: the gap it stands
+/// off every side at. The thickness side opposite the anchor stays
+/// flush, and the mirror mode's `Fill` width leaves the ends at 0.
+pub(crate) fn panel_inset(config: &config::Config, anchor: Anchor) -> (i32, i32) {
+    let gap = panel_gap(config) as i32;
+    let vertical = anchor.contains(Anchor::Left) || anchor.contains(Anchor::Right);
+    if !vertical && config.panel.output.as_deref() == Some("all") {
+        (0, gap)
+    } else {
+        (gap, gap)
+    }
 }
 
 /// Anchor set for the surface.
@@ -548,6 +574,58 @@ mod tests {
         )
         .unwrap();
         assert_eq!(floating_radius(&cfg), 14.0);
+    }
+
+    /// A floating bar keeps its ends off the screen too: the surface the
+    /// compositor centres is narrower by the gap on both sides, and the
+    /// cursor-origin helper follows it — except in mirror mode, whose
+    /// width must stay `Fill`.
+    #[test]
+    fn floating_bar_insets_the_ends() {
+        let cfg = serde_json::from_str::<config::Config>(
+            r#"{"panel":{"gap":10,"sections":[{"name":"top","sensors":[]}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            panel_size(&cfg, 1920, Some("top")).width,
+            iced_exwlshell::settings::Extent::px(1900)
+        );
+        assert_eq!(
+            panel_inset(&cfg, panel_anchor_for(&cfg, Some("top"))),
+            (10, 10),
+            "a top bar stands off the top and both ends"
+        );
+        assert_eq!(
+            panel_inset(&cfg, panel_anchor_for(&cfg, Some("left"))),
+            (10, 10),
+            "a side bar stands off its side and both ends"
+        );
+
+        let mut mirrored = cfg.clone();
+        mirrored.panel.output = Some("all".to_string());
+        assert_eq!(
+            panel_size(&mirrored, 1920, Some("top")).width,
+            iced_exwlshell::settings::Extent::Fill
+        );
+        assert_eq!(
+            panel_inset(&mirrored, panel_anchor_for(&mirrored, Some("top"))),
+            (0, 10),
+            "mirror mode spans whatever output it lands on"
+        );
+
+        // Docked: nothing moves, and the width is exactly the screen.
+        let docked = serde_json::from_str::<config::Config>(
+            r#"{"panel":{"sections":[{"name":"top","sensors":[]}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            panel_size(&docked, 1920, Some("top")).width,
+            iced_exwlshell::settings::Extent::px(1920)
+        );
+        assert_eq!(
+            panel_inset(&docked, panel_anchor_for(&docked, Some("top"))),
+            (0, 0)
+        );
     }
 
     /// The content inset is a config value now, so the two setup sliders

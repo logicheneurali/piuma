@@ -7,8 +7,8 @@ use crate::menus::MENU_PAD;
 use crate::text_width;
 use crate::tray;
 use crate::{
-    panel_anchor, panel_font, panel_gap, panel_thickness, popup_output_option, popup_style,
-    styled_box, BarTooltip, DEFAULT_FONT_SIZE,
+    panel_anchor, panel_font, panel_gap, panel_inset, panel_thickness, popup_output_option,
+    popup_style, styled_box, BarTooltip, DEFAULT_FONT_SIZE,
 };
 use crate::{Message, Panel};
 use iced::font::Font;
@@ -194,7 +194,10 @@ pub(crate) fn cursor_bar(panel: &Panel) -> (Anchor, (i32, i32)) {
     // The bar's strip, from the screen edge inward.
     let anchor =
         bar_edge(at, bar + gap, sw, sh).unwrap_or_else(|| panel_anchor(&panel.config));
-    (anchor, tray::bar_origin_for(anchor, bar, gap, sw, sh))
+    (
+        anchor,
+        tray::bar_origin_for(anchor, bar, panel_inset(&panel.config, anchor), sw, sh),
+    )
 }
 
 /// The cursor's global position straight from the compositor.

@@ -83,8 +83,8 @@ mod xdg;
 
 use corners::sync_corners;
 use geometry::{
-    corner_radius, floating_radius, panel_anchor, panel_anchor_for, panel_gap, panel_margin,
-    panel_reserved_strip, panel_size, panel_thickness, placement_rect,
+    corner_radius, floating_radius, panel_anchor, panel_anchor_for, panel_gap, panel_inset,
+    panel_margin, panel_reserved_strip, panel_size, panel_thickness, placement_rect,
 };
 use menus::{
     fit_menu_labels, menu_arrow_h, menu_placement, menu_row_h, menu_size_shown,

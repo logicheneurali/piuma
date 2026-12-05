@@ -156,10 +156,12 @@ save writes the new names into `piuma.json`.
 ## Panel Positioning
 
 - **Anchor Points**: top, bottom, left, right (supports combinations)
-- **Floating bar**: `panel.gap` lifts the bar off the edge it anchors to
-  and reserves the space it takes, so windows stop just below it; the
-  outline corners round to `panel.floating_radius` (default: the
-  screen-corners radius) instead of squaring against the screen edge
+- **Floating bar**: `panel.gap` lifts the bar off every screen edge
+  except the one opposite its thickness (a top bar stands off the top
+  and both ends) and reserves the space it takes, so windows stop just
+  below it; the outline corners round to `panel.floating_radius`
+  (default: the screen-corners radius) instead of squaring against the
+  screen edge
 - **Alignment Options**: left, center, right (top/bottom on vertical panels)
 - **Fill Mode**: `align: "fill"` spreads the sections across the whole panel
   with equal spacers, so the panel always spans 100% of the screen; with

@@ -156,15 +156,20 @@ setting) and the `thickness` stays global: a 28 px side bar fits icon
 sensors, not long text.
 
 **Floating bar.** `panel.gap` (px, default 0 = docked) lifts the bar off
-the edge(s) it anchors to and reserves the space it takes
-(`thickness + gap`): the compositor adds the margin to the exclusive
-zone on its own, so windows and the notification popup land just below
-the floating bar. While it floats the bar's outline corners round to
-`panel.floating_radius` (default: the `screen_corners` radius, then the
-section one) instead of squaring against the screen edge, the rounded
-screen-corner masks step aside unless the gap reaches their radius, and
-`tweaks.glass` blurs it like the docked bar. Tooltips, graph/calendar
-popups and the tray menus follow the bar's new origin.
+every screen edge except the one opposite its thickness: a horizontal
+bar stands off the top (or bottom) and both ends, a side bar off its
+side and both ends. It reserves the space it takes (`thickness + gap`):
+the compositor adds the margin to the exclusive zone on its own, so
+windows and the notification popup land just below the floating bar.
+The ends are inset by narrowing the surface (the compositor centres it,
+since only the anchored edge is pinned); mirror mode (`output: "all"`)
+keeps a `Fill` width, so it gets no end gap. While it floats the bar's
+outline corners round to `panel.floating_radius` (default: the
+`screen_corners` radius, then the section one) instead of squaring
+against the screen edge, the rounded screen-corner masks step aside
+unless the gap reaches their radius, and `tweaks.glass` blurs it like
+the docked bar. Tooltips, graph/calendar popups and the tray menus
+follow the bar's new origin.
 
 Sections are assigned **exclusively**: the first panel (the legacy
 `panel` placement) shows the sections **not** claimed by the later
