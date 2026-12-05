@@ -49,6 +49,42 @@ pub fn fade(color: Color, t: f32) -> Color {
     }
 }
 
+/// The hover cross-fade of one sensor: from the alpha its leg started
+/// at to the state `hovered` gives it, over the same window and easing
+/// as a value effect. A leg whose clock ran out reports its target, so
+/// a settled entry reads back as its final alpha.
+pub fn hover_alpha(from: f32, started: Instant, hovered: bool) -> f32 {
+    let to = f32::from(hovered);
+    let t = progress(started).unwrap_or(1.0);
+    from + (to - from) * ease_out(t)
+}
+
+/// Linear blend of two colours for a 0..1 cross-fade.
+pub fn mix(a: Color, b: Color, t: f32) -> Color {
+    let t = t.clamp(0.0, 1.0);
+    Color {
+        r: a.r + (b.r - a.r) * t,
+        g: a.g + (b.g - a.g) * t,
+        b: a.b + (b.b - a.b) * t,
+        a: a.a + (b.a - a.a) * t,
+    }
+}
+
+/// [`mix`] for the optional style colours: only a colour on both sides
+/// can blend, and the end the blend has reached wins on its own.
+pub fn mix_opt(a: Option<Color>, b: Option<Color>, t: f32) -> Option<Color> {
+    match (a, b) {
+        (None, None) => None,
+        _ if t <= 0.0 => a,
+        _ if t >= 1.0 => b,
+        _ => Some(mix(
+            a.unwrap_or(Color::TRANSPARENT),
+            b.unwrap_or(Color::TRANSPARENT),
+            t,
+        )),
+    }
+}
+
 /// A real value change worth animating: no pulse for the first fill
 /// (old value absent/empty), no pulse when the text is unchanged.
 pub fn value_changed(old: Option<&str>, new: &str) -> bool {
@@ -225,5 +261,36 @@ mod tests {
         assert!(!value_changed(Some("4%"), "4%"));
         assert!(!value_changed(None, "4%"));
         assert!(!value_changed(Some(""), "4%"));
+    }
+
+    /// A hover leg starts at the alpha it was handed, ends on the target
+    /// its hover state gives it, and a finished leg reads back as that
+    /// target (so a settled entry and no entry agree).
+    #[test]
+    fn hover_alpha_walks_from_where_it_stands_to_the_target() {
+        let start = Instant::now();
+        assert!((hover_alpha(0.0, start, true) - 0.0).abs() < 0.001);
+        assert!((hover_alpha(1.0, start, false) - 1.0).abs() < 0.001);
+        let done = Instant::now() - DURATION - Duration::from_millis(1);
+        assert!((hover_alpha(0.2, done, true) - 1.0).abs() < 0.001);
+        assert!((hover_alpha(0.7, done, false) - 0.0).abs() < 0.001);
+    }
+
+    /// The colour blend hits both ends exactly and lands halfway in
+    /// between; an optional colour missing on both sides stays missing.
+    #[test]
+    fn mix_walks_the_two_ends() {
+        let (a, b) = (
+            Color::from_rgba(0.0, 0.0, 0.0, 0.0),
+            Color::from_rgba(1.0, 0.5, 0.25, 1.0),
+        );
+        assert_eq!(mix(a, b, 0.0), a);
+        assert_eq!(mix(a, b, 1.0), b);
+        let mid = mix(a, b, 0.5);
+        assert!((mid.r - 0.5).abs() < 0.001 && (mid.a - 0.5).abs() < 0.001);
+        assert!(mix_opt(None, None, 0.5).is_none());
+        assert_eq!(mix_opt(None, Some(b), 0.0), None);
+        assert_eq!(mix_opt(None, Some(b), 1.0), Some(b));
+        assert_eq!(mix_opt(Some(a), None, 0.0), Some(a));
     }
 }

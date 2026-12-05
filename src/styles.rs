@@ -231,6 +231,13 @@ pub(crate) fn resolve_styles(
                         .border_color
                         .as_deref()
                         .or(defaults.and_then(|sd| sd.border_color.as_deref()));
+                    // The hover border is an override of its own, like the
+                    // hover bg/text: it shows with or without a resting
+                    // border colour of the same group.
+                    let bc_h_str = s
+                        .border_color_hover
+                        .as_deref()
+                        .or(defaults.and_then(|sd| sd.border_color_hover.as_deref()));
                     // Hover colours are independent overrides: setting only
                     // "Hover BG" (or "Hover Text") must show, with or
                     // without a base colour of the same group.
@@ -279,6 +286,14 @@ pub(crate) fn resolve_styles(
                     })
                     .or(defaults.and_then(|sd| sd.border_type.as_deref()))
                     .unwrap_or("full");
+                    // Hover thickness follows the -1 = disabled rule of the
+                    // resting width; `None` keeps that width.
+                    let bwh_val = (if own_border {
+                        config::style_num(s.border_width_hover)
+                    } else {
+                        None
+                    })
+                    .or(defaults.and_then(|sd| config::style_num(sd.border_width_hover)));
 
                     let sensor_tc = tc_str
                         .and_then(|sc| config::parse_color(sc).ok())
@@ -291,6 +306,8 @@ pub(crate) fn resolve_styles(
                         tc_h_str.and_then(|sc| config::parse_color(sc).ok());
                     let sensor_border: Option<Color> =
                         bc_str.and_then(|sc| config::parse_color(sc).ok());
+                    let sensor_border_hover: Option<Color> =
+                        bc_h_str.and_then(|sc| config::parse_color(sc).ok());
                     // Threshold colour rules, colours resolved once and
                     // sorted ascending: the view picks the highest rule
                     // the reading reaches.
@@ -337,7 +354,9 @@ pub(crate) fn resolve_styles(
                         text_color_hover: sensor_tc_hover,
                         bg_color_hover: sensor_bg_hover,
                         border_color: sensor_border,
+                        border_color_hover: sensor_border_hover,
                         border_width: bw_val as u16,
+                        border_width_hover: bwh_val.map(|w| w as u16),
                         border_radius: br_val as u16,
                         border_type: bt_str.to_string(),
                         color_rules,

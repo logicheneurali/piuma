@@ -401,6 +401,36 @@ pub(crate) fn update(app: &mut App, message: Message) -> Command<Message> {
     update_panel(&mut app.state, message)
 }
 
+/// The alpha `key` shows right now, settled entries included: a sensor
+/// outside the map is at rest (0) or fully hovered (1).
+pub(crate) fn hover_now(panel: &Panel, key: (usize, usize)) -> f32 {
+    let hovered = panel.hovered == Some(key);
+    panel
+        .hover_fade
+        .get(&key)
+        .map(|(from, started)| effects::hover_alpha(*from, *started, hovered))
+        .unwrap_or(if hovered { 1.0 } else { 0.0 })
+}
+
+/// Point the hover at `next`: the sensor losing it keeps the alpha it
+/// stands on and fades out, the one gaining it fades in from where it
+/// stands — so a quick leave/enter resumes instead of flashing.
+fn set_hovered(panel: &mut Panel, next: Option<(usize, usize)>) {
+    if panel.hovered == next {
+        return;
+    }
+    let now = Instant::now();
+    if let Some(prev) = panel.hovered {
+        let from = hover_now(panel, prev);
+        panel.hover_fade.insert(prev, (from, now));
+    }
+    panel.hovered = next;
+    if let Some(cur) = next {
+        let from = hover_now(panel, cur);
+        panel.hover_fade.insert(cur, (from, now));
+    }
+}
+
 fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
     match message {
         Message::OpenSetup => {
@@ -412,6 +442,11 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
             panel
                 .value_effects
                 .retain(|_, start| now.saturating_duration_since(*start) < effects::DURATION);
+            // A hover leg retires once its clock ran out: its alpha is
+            // then the settled value the view reads without an entry.
+            panel
+                .hover_fade
+                .retain(|_, (_, started)| effects::progress(*started).is_some());
             Command::none()
         }
         Message::Tick => {
@@ -1536,7 +1571,7 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                 // closes an active hover alike.
                 panel.hover_gate.leave(section_index, sensor_index);
                 if panel.hovered == Some((section_index, sensor_index)) {
-                    panel.hovered = None;
+                    set_hovered(panel, None);
                 }
                 hover_sync(panel, section_index, sensor_index, false)
             }
@@ -1571,7 +1606,7 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
             if !cursor_in_rect(panel.last_cursor, rect) {
                 return Command::none();
             }
-            panel.hovered = Some((section_index, sensor_index));
+            set_hovered(panel, Some((section_index, sensor_index)));
             hover_sync(panel, section_index, sensor_index, true)
         }
         Message::Idle(idle) => {
@@ -1684,7 +1719,7 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                 ));
             }
             if panel.hovered.is_some_and(|(section, _)| section == index) {
-                panel.hovered = None;
+                set_hovered(panel, None);
             }
             Command::batch(cmds)
         }

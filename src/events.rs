@@ -32,8 +32,9 @@ pub(crate) fn subscription(app: &App) -> Subscription<Message> {
             notifications::subscription()
         });
     // Animation frames exist only while an effect is alive: the idle
-    // bar never pays for a 30 fps subscription.
-    let effect_sub = (!panel.value_effects.is_empty())
+    // bar never pays for a 30 fps subscription. A hover cross-fade
+    // counts as an effect for as long as one of its legs runs.
+    let effect_sub = (!panel.value_effects.is_empty() || !panel.hover_fade.is_empty())
         .then(|| time::every(effects::FRAME).map(|_| Message::EffectFrame));
     // The floating window menu's event thread runs only while the tweak
     // is on; its glide frames only while a move is in progress.

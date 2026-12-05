@@ -256,6 +256,7 @@ pub(crate) fn run() -> Result<(), iced_exwlshell::Error> {
                         popup_hover: None,
                         notif_scroll: HashMap::new(),
                         value_effects: HashMap::new(),
+                        hover_fade: HashMap::new(),
                         volume_drag: None,
                         tray_menu: None,
                         tray_menu_hover: None,

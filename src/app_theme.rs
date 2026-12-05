@@ -1047,10 +1047,10 @@ fn rofi_rasi(t: &Tones, panel: &config::PanelConfig) -> String {
     // Window: the section border/radius, with a subtle fallback when the
     // configured border is transparent — otherwise the launcher melts into
     // the identically coloured application windows. Rows: the sensor one;
-    // the piuma hover border (`border_color_hover`) is not rendered by the
-    // bar at all — the selection is marked by the hover background, so no
-    // border is drawn when the colour is transparent (a 0px border keeps
-    // the rows aligned).
+    // rofi has no hover row of its own, so the bar's hover border
+    // (`border_color_hover`) is not used here — the selection is marked by
+    // the hover background, and no border is drawn when the colour is
+    // transparent (a 0px border keeps the rows aligned).
     let radius = num(section.and_then(|d| d.border_radius), 12);
     let (border, border_color) = rofi_window_border(t, section);
     let row_radius = num(sensor.and_then(|d| d.border_radius), 8);

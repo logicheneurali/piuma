@@ -36,7 +36,11 @@ pub(crate) struct SensorValue {
     pub(crate) text_color_hover: Option<iced::Color>,
     pub(crate) bg_color_hover: Option<Color>,
     pub(crate) border_color: Option<Color>,
+    /// Hover look of the border: `None` keeps the resting border.
+    pub(crate) border_color_hover: Option<Color>,
     pub(crate) border_width: u16,
+    /// Hover thickness of the border (`None` = keep [`Self::border_width`]).
+    pub(crate) border_width_hover: Option<u16>,
     pub(crate) border_radius: u16,
     /// Border drawing style: `full`, `corners`, `underline`, `upperline`,
     /// `left` or `right`.
@@ -126,7 +130,11 @@ pub(crate) struct SensorStyle {
     pub(crate) text_color_hover: Option<Color>,
     pub(crate) bg_color_hover: Option<Color>,
     pub(crate) border_color: Option<Color>,
+    /// Hover look of the border: `None` keeps the resting border.
+    pub(crate) border_color_hover: Option<Color>,
     pub(crate) border_width: u16,
+    /// Hover thickness of the border (`None` = keep [`Self::border_width`]).
+    pub(crate) border_width_hover: Option<u16>,
     pub(crate) border_radius: u16,
     /// `full`, `corners`, `underline`, `upperline`, `left` or `right`.
     pub(crate) border_type: String,
@@ -239,6 +247,12 @@ pub(crate) struct Panel {
     /// Value-change effects currently alive: (section, sensor) → start.
     /// Only opted sensors enter this map; empty means no animation.
     pub(crate) value_effects: HashMap<(usize, usize), Instant>,
+    /// Hover cross-fade: (section, sensor) → (alpha the leg started
+    /// from, leg start) for the sensors still moving between their rest
+    /// and hover look. Absent = settled, which the view reads as 0 at
+    /// rest and 1 while hovered. Empty means no animation, like
+    /// `value_effects`.
+    pub(crate) hover_fade: HashMap<(usize, usize), (f32, Instant)>,
     /// Volume meter under a drag: (section, sensor, target percent).
     /// The sink is written only on release, so a tick in between must
     /// not replace the bar with the old reading.

@@ -325,11 +325,15 @@ fn bar_view<'a>(
                 })
                 .unwrap_or(sensor_text_color);
             let is_hovered = panel.hovered == Some((section_idx, sensor_idx));
-            let text_color = if is_hovered {
-                s.text_color_hover.unwrap_or(ruled)
-            } else {
-                ruled
-            };
+            // 0 = rest, 1 = hover, in between = the cross-fade leg this
+            // sensor is on; the hover text colour blends into the ruled
+            // one over it instead of snapping.
+            let hover_t = crate::hover_now(panel, (section_idx, sensor_idx));
+            let text_color = effects::mix(
+                ruled,
+                s.text_color_hover.unwrap_or(ruled),
+                hover_t,
+            );
 
             // The value text of net rates pins its box width (roadmap M5):
             // the container carries the fixed width so the text itself never
@@ -654,13 +658,19 @@ fn bar_view<'a>(
                 main
             };
 
-            // Determine colors: hover when the cursor is over this sensor.
-            let bg_color = if is_hovered {
-                s.bg_color_hover.or(s.bg_color)
-            } else {
-                s.bg_color
-            };
-            let border_color = s.border_color;
+            // Determine colors: the hover look cross-fades in over
+            // `hover_t`, the border's own hover colour and width with
+            // everything else (keys the bar never drew before).
+            let bg_color =
+                effects::mix_opt(s.bg_color, s.bg_color_hover.or(s.bg_color), hover_t);
+            let border_color = effects::mix_opt(
+                s.border_color,
+                s.border_color_hover.or(s.border_color),
+                hover_t,
+            );
+            let bw_from = f32::from(s.border_width);
+            let bw_to = f32::from(s.border_width_hover.unwrap_or(s.border_width));
+            let border_width = (bw_from + (bw_to - bw_from) * hover_t).round() as u16;
             // Horizontal inset only; the box centres the content on the
             // thickness axis by itself (see `styled_box`).
             let pad = iced::Padding {
@@ -676,7 +686,7 @@ fn bar_view<'a>(
                 content,
                 bg_color,
                 border_color,
-                s.border_width,
+                border_width,
                 s.border_radius,
                 &s.border_type,
                 // Sensors sit inside sections: never on a screen edge.
