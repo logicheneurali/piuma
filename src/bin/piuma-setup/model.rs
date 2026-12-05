@@ -1955,7 +1955,7 @@ pub(crate) const SOURCE_TYPES: &[&str] = &[
     "uptime", "clock", "calendar", "window", "workspace",
     "workspace_dots", "command", "list", "env_var", "static_text", "volume_meter",
     "media", "tray", "notifications", "taskbar", "layout", "lock",
-    "caffeine", "power", "theme", "dashboard", "wifi",
+    "caffeine", "power", "theme", "tweaks", "dashboard", "wifi",
 ];
 
 /// The sensor-type combo's options (roadmap2 #6): every canonical type
@@ -2017,6 +2017,7 @@ pub(crate) fn source_label(canonical: &str) -> &'static str {
         "caffeine" => "Caffeine (idle inhibit)",
         "power" => "Power menu",
         "theme" => "Theme picker",
+        "tweaks" => "Tweaks menu",
         "dashboard" => "Dashboard",
         "wifi" => "Wi-Fi (signal + internet)",
         "command" => "Shell command",

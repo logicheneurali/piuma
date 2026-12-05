@@ -29,6 +29,108 @@ pub fn gaps_for(count: usize, min: i32, max: i32) -> (i32, i32) {
 /// reports `gaps_in`/`gaps_out` in that form, all equal when plain).
 type Gaps = [i32; 4];
 
+/// The on/off switches `panel.tweaks` carries, in menu order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tweak {
+    Borders,
+    Shadows,
+    DynamicGaps,
+    Glass,
+    Cursor,
+    WindowMenu,
+    Screensaver,
+    VideoDim,
+}
+
+impl Tweak {
+    pub const ALL: [Tweak; 8] = [
+        Tweak::Borders,
+        Tweak::Shadows,
+        Tweak::DynamicGaps,
+        Tweak::Glass,
+        Tweak::Cursor,
+        Tweak::WindowMenu,
+        Tweak::Screensaver,
+        Tweak::VideoDim,
+    ];
+
+    /// The menu row's label.
+    pub fn label(self) -> &'static str {
+        match self {
+            Tweak::Borders => "Window borders",
+            Tweak::Shadows => "Window shadows",
+            Tweak::DynamicGaps => "Dynamic gaps",
+            Tweak::Glass => "Frosted glass",
+            Tweak::Cursor => "No cursor warps",
+            Tweak::WindowMenu => "Window menu",
+            Tweak::Screensaver => "Screensaver",
+            Tweak::VideoDim => "Video dim",
+        }
+    }
+}
+
+/// Whether `tweak` is on. An absent block is off, exactly like the tick
+/// reads it.
+pub fn enabled(panel: &config::PanelConfig, tweak: Tweak) -> bool {
+    let blocks = panel.tweaks.as_ref();
+    match tweak {
+        Tweak::Borders => blocks.and_then(|t| t.borders.as_ref()).is_some_and(|b| b.enabled),
+        Tweak::Shadows => blocks.and_then(|t| t.shadows.as_ref()).is_some_and(|s| s.enabled),
+        Tweak::DynamicGaps => blocks
+            .and_then(|t| t.dynamic_gaps.as_ref())
+            .is_some_and(|g| g.enabled),
+        Tweak::Glass => blocks.and_then(|t| t.glass.as_ref()).is_some_and(|g| g.enabled),
+        Tweak::Cursor => blocks.and_then(|t| t.cursor.as_ref()).is_some_and(|c| c.enabled),
+        Tweak::WindowMenu => blocks
+            .and_then(|t| t.window_menu.as_ref())
+            .is_some_and(|w| w.enabled),
+        Tweak::Screensaver => blocks
+            .and_then(|t| t.screensaver.as_ref())
+            .is_some_and(|s| s.enabled),
+        Tweak::VideoDim => blocks.and_then(|t| t.video_dim.as_ref()).is_some_and(|v| v.enabled),
+    }
+}
+
+/// Flip `tweak`, creating its block with the built-in defaults when the
+/// config never had one (an absent block reads as off, see [`enabled`]).
+pub fn toggle(panel: &mut config::PanelConfig, tweak: Tweak) {
+    let blocks = panel.tweaks.get_or_insert_with(Default::default);
+    match tweak {
+        Tweak::Borders => {
+            let b = blocks.borders.get_or_insert_with(Default::default);
+            b.enabled = !b.enabled;
+        }
+        Tweak::Shadows => {
+            let s = blocks.shadows.get_or_insert_with(Default::default);
+            s.enabled = !s.enabled;
+        }
+        Tweak::DynamicGaps => {
+            let g = blocks.dynamic_gaps.get_or_insert_with(Default::default);
+            g.enabled = !g.enabled;
+        }
+        Tweak::Glass => {
+            let g = blocks.glass.get_or_insert_with(Default::default);
+            g.enabled = !g.enabled;
+        }
+        Tweak::Cursor => {
+            let c = blocks.cursor.get_or_insert_with(Default::default);
+            c.enabled = !c.enabled;
+        }
+        Tweak::WindowMenu => {
+            let w = blocks.window_menu.get_or_insert_with(Default::default);
+            w.enabled = !w.enabled;
+        }
+        Tweak::Screensaver => {
+            let s = blocks.screensaver.get_or_insert_with(Default::default);
+            s.enabled = !s.enabled;
+        }
+        Tweak::VideoDim => {
+            let v = blocks.video_dim.get_or_insert_with(Default::default);
+            v.enabled = !v.enabled;
+        }
+    }
+}
+
 /// What the module wrote and what to put back. `restore` is captured
 /// before the first override of this process (the user's own Hyprland
 /// values: `gaps_in` and `gaps_out`), so disabling the tweak or
@@ -583,8 +685,10 @@ fn apply_no_warps(no_warps: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        css, cursor_lua, gap_for, gaps_for, gradient_from_hex, gradient_lua, window_count,
+        css, cursor_lua, enabled, gap_for, gaps_for, gradient_from_hex, gradient_lua, toggle,
+        window_count, Tweak,
     };
+    use crate::config;
     use crate::windows::WinRow;
 
     /// The cursor tweak's Lua call carries the bool the config asked for.
@@ -682,5 +786,34 @@ mod tests {
             css([15, 8, 15, 8]),
             "{ top = 15, right = 8, bottom = 15, left = 8 }"
         );
+    }
+
+    /// Every tweak starts off when the config has no `tweaks` block at
+    /// all, flips on by creating its block with the bar's own defaults,
+    /// and flips back off keeping the block's other values.
+    #[test]
+    fn every_tweak_toggles_from_absent_and_back() {
+        let mut panel: config::PanelConfig =
+            serde_json::from_str(r#"{"sections":[]}"#).expect("panel config");
+        for tweak in Tweak::ALL {
+            assert!(!enabled(&panel, tweak), "{tweak:?} starts off");
+            toggle(&mut panel, tweak);
+            assert!(enabled(&panel, tweak), "{tweak:?} turns on");
+        }
+        let blocks = panel.tweaks.as_ref().expect("tweaks block");
+        assert_eq!(
+            blocks
+                .dynamic_gaps
+                .as_ref()
+                .map(|g| (g.enabled, g.min, g.max)),
+            Some((true, 4, 16)),
+            "the created block carries the config's defaults"
+        );
+        assert_eq!(blocks.glass.as_ref().map(|g| g.enabled), Some(true));
+
+        for tweak in Tweak::ALL {
+            toggle(&mut panel, tweak);
+            assert!(!enabled(&panel, tweak), "{tweak:?} turns off");
+        }
     }
 }

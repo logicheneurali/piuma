@@ -394,6 +394,7 @@ pub fn run(source: &SensorSource, hypr: Option<&crate::hypr::Snapshot>) -> Read 
         // The active theme's name comes from `apply_read` (only the bar
         // reads `theme.json`), like the caffeine toggle.
         SensorSource::Theme {} => plain("Custom".to_string()),
+        SensorSource::Tweaks {} => plain(String::new()),
         SensorSource::Dashboard {} => plain(String::new()),
         // Tray items carry no text: the icons come from the shared tray
         // state (see `tray.rs`), rendered by the view directly.

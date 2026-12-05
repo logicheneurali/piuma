@@ -301,6 +301,7 @@ pub(crate) fn run() -> Result<(), iced_exwlshell::Error> {
                         last_glass: cfg.glass().is_some(),
                         power_menu: None,
                         theme_menu: None,
+                        tweaks_menu: None,
                         dashboard: None,
                         dash_probe: None,
                         dash_profile: None,

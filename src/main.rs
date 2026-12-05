@@ -64,6 +64,7 @@ mod styles;
 mod text_util;
 mod text_width;
 mod theme_menu;
+mod tweaks_menu;
 // The setup shares this module and reads more of it (names, the
 // theme picker): the bar only needs to read and apply.
 #[allow(dead_code)]
@@ -129,7 +130,7 @@ pub(crate) use panel::{
 pub(crate) use panel_view::{view, BAR_ID};
 pub(crate) use styles::{popup_card_h, popup_style, PopupStyle};
 pub(crate) use sensor_apply::{
-    apply_active_theme, apply_read, maybe_reload, refresh_tray_and_notif,
+    apply_active_theme, apply_read, config_file_state, maybe_reload, refresh_tray_and_notif,
     spawn_read, Reload,
 };
 
@@ -227,6 +228,8 @@ pub(crate) enum Message {
     PowerAction(power_menu::Action),
     /// The theme picked in the theme menu; `None` = custom colours.
     ThemeSelected(Option<String>),
+    /// One row of the tweaks menu: flip that block and save it.
+    TweakToggled(tweaks::Tweak),
     /// The dashboard's scrim or ✕ was clicked.
     DashboardClose,
     /// One dashboard control (stateful tile or transport button).
@@ -664,6 +667,7 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
             cmds.push(osd::sync(panel));
             cmds.push(power_menu::sync(panel));
             cmds.push(theme_menu::sync(panel));
+            cmds.push(tweaks_menu::sync(panel));
             // The derived palette follows the same cadence: extracted
             // off-thread only when the wallpaper file changes, dropped
             // when the option turns off.
@@ -768,6 +772,17 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                 && matches!(e, Event::Mouse(iced::mouse::Event::ButtonPressed { .. }))
             {
                 return theme_menu::close(panel);
+            }
+            if tweaks_menu::is_window(panel, id)
+                && matches!(e, Event::Mouse(iced::mouse::Event::CursorLeft))
+            {
+                return tweaks_menu::close(panel);
+            }
+            if tweaks_menu::settled(panel)
+                && BAR_ID.get().copied() == Some(id)
+                && matches!(e, Event::Mouse(iced::mouse::Event::ButtonPressed { .. }))
+            {
+                return tweaks_menu::close(panel);
             }
             if screensaver::is_window(panel, id) {
                 // The card appears on the first real input: until then
@@ -1162,6 +1177,9 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                 }
                 Some(config::SensorSource::Theme {}) => {
                     return crate::theme_menu::open(panel);
+                }
+                Some(config::SensorSource::Tweaks {}) => {
+                    return crate::tweaks_menu::open(panel);
                 }
                 Some(config::SensorSource::Dashboard {}) => {
                     return crate::dashboard::open(panel);
@@ -1832,6 +1850,26 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                 );
             }
             close
+        }
+        Message::TweakToggled(tweak) => {
+            // The menu stays open: flipping several tweaks is the point.
+            let Some(path) = CONFIG_PATH.get() else {
+                return Command::none();
+            };
+            let mut updated = panel.config_base.clone();
+            tweaks::toggle(&mut updated.panel, tweak);
+            if let Err(err) = config::save_config(std::path::Path::new(path), &updated) {
+                eprintln!("[piuma] tweaks: cannot save the config: {err}");
+                return Command::none();
+            }
+            panel.config_base = updated;
+            // Rebuild the effective config (the active theme over the new
+            // base) and re-resolve the colours, like a reload would.
+            apply_active_theme(panel);
+            // Our own write must not come back as an external reload: it
+            // would toast and apply the same thing twice.
+            panel.last_reload = config_file_state();
+            Command::none()
         }
         Message::PowerAction(action) => {
             let close = power_menu::close(panel);

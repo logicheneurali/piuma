@@ -288,7 +288,7 @@ pub struct PanelConfig {
 
 /// `panel.tweaks`: settings that do not belong to the panel's own
 /// appearance. Every block is optional, so an absent key costs nothing.
-#[derive(Deserialize, serde::Serialize, Clone)]
+#[derive(Deserialize, serde::Serialize, Clone, Default)]
 pub struct TweaksConfig {
     /// Shrink the gap between windows as more of them open.
     #[serde(default)]
@@ -570,6 +570,94 @@ fn default_gap_min() -> i32 {
 
 fn default_gap_max() -> i32 {
     16
+}
+
+// Rust defaults for the tweak blocks. They mirror the serde ones field
+// by field, so the bar's tweaks menu can create a block the user never
+// wrote and it reads exactly like a hand-written partial block.
+
+impl Default for GlassConfig {
+    fn default() -> Self {
+        GlassConfig {
+            enabled: false,
+            opacity: default_glass_opacity(),
+        }
+    }
+}
+
+impl Default for ScreensaverConfig {
+    fn default() -> Self {
+        ScreensaverConfig {
+            enabled: false,
+            minutes: default_screensaver_minutes(),
+        }
+    }
+}
+
+impl Default for CursorConfig {
+    fn default() -> Self {
+        CursorConfig {
+            enabled: false,
+            no_warps: default_no_warps(),
+        }
+    }
+}
+
+impl Default for VideoDimConfig {
+    fn default() -> Self {
+        VideoDimConfig {
+            enabled: false,
+            minutes: default_video_dim_minutes(),
+            strength: default_video_dim_strength(),
+        }
+    }
+}
+
+impl Default for BordersConfig {
+    fn default() -> Self {
+        BordersConfig {
+            enabled: false,
+            size: default_border_size(),
+            active: default_border_active(),
+            inactive: default_border_inactive(),
+        }
+    }
+}
+
+impl Default for ShadowsConfig {
+    fn default() -> Self {
+        ShadowsConfig {
+            enabled: false,
+            range: default_shadow_range(),
+            render_power: default_shadow_render_power(),
+            sharp: false,
+            color: default_shadow_color(),
+            color_inactive: default_shadow_color_inactive(),
+            offset: [0, 0],
+            scale: default_shadow_scale(),
+        }
+    }
+}
+
+impl Default for WindowMenuConfig {
+    fn default() -> Self {
+        WindowMenuConfig {
+            enabled: false,
+            position: WindowMenuPosition::default(),
+            hide_idle: false,
+            hide_after: default_hide_after(),
+        }
+    }
+}
+
+impl Default for DynamicGapsConfig {
+    fn default() -> Self {
+        DynamicGapsConfig {
+            enabled: false,
+            min: default_gap_min(),
+            max: default_gap_max(),
+        }
+    }
 }
 
 /// `panel.wallpaper`: the desktop background the bar draws on the
@@ -1015,6 +1103,10 @@ pub enum SensorSource {
     /// click opens the list; the choice is saved in `theme.json`.
     #[serde(rename = "theme")]
     Theme {},
+    /// Tweaks menu: a click opens one toggle per `panel.tweaks` block.
+    /// A toggle is saved straight back to `piuma.json`.
+    #[serde(rename = "tweaks")]
+    Tweaks {},
     /// Dashboard trigger: clicking opens the full-screen command center.
     #[serde(rename = "dashboard")]
     Dashboard {},

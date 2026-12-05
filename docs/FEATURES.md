@@ -135,6 +135,11 @@ save writes the new names into `piuma.json`.
 
 ## Styling Features
 
+- **Tweaks menu sensor**: a `tweaks` source turns a click into one toggle
+  per `panel.tweaks` block (borders, shadows, dynamic gaps, glass, cursor
+  warps, window menu, screensaver, video dim); every toggle is written
+  back to `piuma.json` and applied at once, and the menu stays open while
+  you flip several
 - **Hover Effects**: The background, text and border cross-fade into
   their hover colours over 240 ms instead of snapping — every `*_hover`
   key shows, `border_color_hover` and `border_width_hover` included, and

@@ -356,6 +356,7 @@ Each sensor's `source` object has a `type` plus the parameters listed
 | `caffeine`       | idle-inhibit toggle: shows `on`/`off`, clicking flips it; while on, the idle lock stays away | —                                              |
 | `power`          | power menu trigger: **clicking** opens lock / log out / suspend / reboot / shut down | —                                                       |
 | `theme`          | active theme's name (`Custom` when none); **clicking** opens the theme picker, the choice is saved in `theme.json` | —                                                       |
+| `tweaks`         | tweaks menu trigger: **clicking** opens one toggle per `panel.tweaks` block (borders, shadows, dynamic gaps, glass, cursor warps, window menu, screensaver, video dim); each toggle is saved straight back to `piuma.json` | — |
 | `dashboard`      | dashboard trigger: **clicking** opens the full-screen command center | —                                                       |
 
 `net_info`, `power_profile`, `bluetooth`, `keyboard` and `wifi` are the

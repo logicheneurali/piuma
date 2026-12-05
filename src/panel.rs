@@ -377,6 +377,9 @@ pub(crate) struct Panel {
     pub(crate) power_menu: Option<(iced::window::Id, Instant)>,
     /// The open theme picker surface and its auto-close deadline.
     pub(crate) theme_menu: Option<(iced::window::Id, Instant)>,
+    /// The open tweaks menu (one toggle per `panel.tweaks` block) and its
+    /// auto-close deadline.
+    pub(crate) tweaks_menu: Option<(iced::window::Id, Instant)>,
     /// The open dashboard overlay, `None` while closed.
     pub(crate) dashboard: Option<dashboard::Dashboard>,
     /// The dashboard's snapshot, read only while the card is open.

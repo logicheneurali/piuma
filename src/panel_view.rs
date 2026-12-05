@@ -28,7 +28,7 @@ use crate::{
     bar_line_height, config, dashboard_view, effects, icons, osd,
     floating_radius, panel_anchor_for, panel_gap, panel_thickness, popup_anim, power_menu,
     screensaver, styled_box,
-    sensors, taskbar_menu_view, text_width, theme_menu, tray, tray_menu_view, video_dim,
+    sensors, taskbar_menu_view, text_width, theme_menu, tray, tray_menu_view, tweaks_menu, video_dim,
     volume_ui, window_menu,
     windows, workspace,
     Message, Panel, SectionData, App, DEFAULT_FONT_SIZE,
@@ -130,6 +130,9 @@ fn side_window_view<'a>(
     }
     if theme_menu::is_window(panel, window) {
         return Some(theme_menu::view(panel));
+    }
+    if tweaks_menu::is_window(panel, window) {
+        return Some(tweaks_menu::view(panel));
     }
     if dashboard::is_window(panel, window) {
         return Some(dashboard_view::view(panel));

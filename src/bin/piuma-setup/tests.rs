@@ -301,6 +301,8 @@ fn text_icon_is_displayed_as_text_slash_icon() {
     assert_eq!(source_type_from_display("workspace_dots"), "workspace_dots");
     assert_eq!(source_label("media"), "Media");
     assert_eq!(source_field_display("media"), "media");
+    assert_eq!(source_label("tweaks"), "Tweaks menu");
+    assert_eq!(source_field_display("tweaks"), "tweaks");
     assert_eq!(source_type_display("perc_cpu"), "perc_cpu");
 }
 
