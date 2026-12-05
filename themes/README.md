@@ -21,8 +21,7 @@ untouched) and save only the active slug in
       "text_color_hover": "#ffffffff",
       "bg_color": "#3d3d3dff",
       "bg_color_hover": "#4d4d4dff",
-      "border_color": "#5f5f5fff",
-      "border_color_hover": "#8a8a8aff"
+      "border_color": "#5f5f5fff"
     },
     "section_defaults": {
       "bg_color": "#2b2b2bff",

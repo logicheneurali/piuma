@@ -463,6 +463,32 @@ mod tests {
         );
     }
 
+    /// The hover border resolves like the other hover overrides — sensor
+    /// keys win over the defaults — and stays `None` when nothing sets
+    /// it, which is what keeps the resting border on hover.
+    #[test]
+    fn hover_border_overrides_resolve() {
+        let cfg: config::Config = serde_json::from_str(
+            r##"{"panel":{"sensor_defaults":{"border_color_hover":"#00ffff","border_width_hover":3},
+              "sections":[{"name":"s","sensors":[{"name":"x","source":{"type":"static_text","static_text":"a"}}]}]}}"##,
+        )
+        .unwrap();
+        let styles = resolve_styles(&cfg, None);
+        assert_eq!(
+            styles[0].sensors[0].border_color_hover,
+            Some(config::parse_color("#00ffff").unwrap())
+        );
+        assert_eq!(styles[0].sensors[0].border_width_hover, Some(3));
+
+        let plain: config::Config = serde_json::from_str(
+            r##"{"panel":{"sections":[{"name":"s","sensors":[{"name":"x","source":{"type":"static_text","static_text":"a"}}]}]}}"##,
+        )
+        .unwrap();
+        let styles = resolve_styles(&plain, None);
+        assert_eq!(styles[0].sensors[0].border_color_hover, None);
+        assert_eq!(styles[0].sensors[0].border_width_hover, None);
+    }
+
     /// The panel background follows the active palette's base tone,
     /// keeping the configured colour's transparency — and the configured
     /// colour itself when no palette is active.

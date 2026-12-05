@@ -1748,9 +1748,14 @@ mod tests {
                 (&s.text_color_hover, "pill hover text"),
                 (&s.bg_color_hover, "pill hover bg"),
                 (&s.border_color, "pill border"),
-                (&s.border_color_hover, "pill hover border"),
             ] {
                 let _ = colour(value, what);
+            }
+            // The hover border is optional: absent keeps the resting
+            // one, which is how a theme ships no coloured hover ring.
+            if let Some(value) = &s.border_color_hover {
+                parse_color(value)
+                    .unwrap_or_else(|e| panic!("{name}: pill hover border: {e}"));
             }
             let sd = &p.section_defaults;
             for (value, what) in [

@@ -16,13 +16,28 @@ pub const DURATION: Duration = Duration::from_millis(240);
 /// 240 ms fade and keeps the idle bar at zero animation frames.
 pub const FRAME: Duration = Duration::from_millis(33);
 
+/// Hover cross-fade window: deliberately longer than a value pulse, so
+/// the highlight is seen travelling instead of snapping. The same 30 fps
+/// frames drive it.
+pub const HOVER_DURATION: Duration = Duration::from_millis(400);
+
 pub const UNDERLINE: &str = "underline";
 pub const SHEEN: &str = "sheen";
 
 /// 0..1 progress of an effect, or `None` once it has expired.
 pub fn progress(start: Instant) -> Option<f32> {
-    let t = start.elapsed().as_secs_f32() / DURATION.as_secs_f32();
+    progress_over(start, DURATION)
+}
+
+/// [`progress`] over an arbitrary window.
+fn progress_over(start: Instant, window: Duration) -> Option<f32> {
+    let t = start.elapsed().as_secs_f32() / window.as_secs_f32();
     (t < 1.0).then_some(t.clamp(0.0, 1.0))
+}
+
+/// 0..1 progress of a hover cross-fade leg, or `None` once it is over.
+pub fn hover_progress(started: Instant) -> Option<f32> {
+    progress_over(started, HOVER_DURATION)
 }
 
 fn ease_out(t: f32) -> f32 {
@@ -55,7 +70,7 @@ pub fn fade(color: Color, t: f32) -> Color {
 /// a settled entry reads back as its final alpha.
 pub fn hover_alpha(from: f32, started: Instant, hovered: bool) -> f32 {
     let to = f32::from(hovered);
-    let t = progress(started).unwrap_or(1.0);
+    let t = hover_progress(started).unwrap_or(1.0);
     from + (to - from) * ease_out(t)
 }
 
@@ -271,9 +286,13 @@ mod tests {
         let start = Instant::now();
         assert!((hover_alpha(0.0, start, true) - 0.0).abs() < 0.001);
         assert!((hover_alpha(1.0, start, false) - 1.0).abs() < 0.001);
-        let done = Instant::now() - DURATION - Duration::from_millis(1);
+        let done = Instant::now() - HOVER_DURATION - Duration::from_millis(1);
         assert!((hover_alpha(0.2, done, true) - 1.0).abs() < 0.001);
         assert!((hover_alpha(0.7, done, false) - 0.0).abs() < 0.001);
+        // It outlives a value pulse: at the old 240 ms window it is
+        // still on its way, which is what makes the fade visible.
+        let midway = hover_alpha(0.0, Instant::now() - DURATION, true);
+        assert!(midway > 0.0 && midway < 1.0, "still fading at 240 ms: {midway}");
     }
 
     /// The colour blend hits both ends exactly and lands halfway in

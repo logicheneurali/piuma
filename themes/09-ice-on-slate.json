@@ -10,8 +10,7 @@
       "text_color_hover": "#eceff4ff",
       "bg_color": "#3b4252ff",
       "bg_color_hover": "#434c5eff",
-      "border_color": "#88c0d0ff",
-      "border_color_hover": "#8fbcbbff"
+      "border_color": "#88c0d0ff"
     },
     "section_defaults": {
       "bg_color": "#292e39ff",

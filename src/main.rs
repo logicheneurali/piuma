@@ -447,7 +447,7 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
             // then the settled value the view reads without an entry.
             panel
                 .hover_fade
-                .retain(|_, (_, started)| effects::progress(*started).is_some());
+                .retain(|_, (_, started)| effects::hover_progress(*started).is_some());
             Command::none()
         }
         Message::Tick => {
