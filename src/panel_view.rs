@@ -927,6 +927,14 @@ fn bar_view<'a>(
         .height(if fill || !vertical { Length::Fill } else { Length::Shrink })
         .style(move |_theme: &iced::Theme| ContainerStyle {
             background: Some(Background::Color(panel_bg)),
+            // A floating bar's `default_bg_color` is its silhouette: it
+            // rounds like the sections, or the square fill would poke
+            // out of their rounded corners. Docked (`edge_radius` 0) it
+            // stays flush with the screen edges.
+            border: Border {
+                radius: edge_radius.into(),
+                ..Border::default()
+            },
             ..ContainerStyle::default()
         });
 
