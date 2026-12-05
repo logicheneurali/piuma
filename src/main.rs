@@ -421,14 +421,18 @@ fn set_hovered(panel: &mut Panel, next: Option<(usize, usize)>) {
         return;
     }
     let now = Instant::now();
-    if let Some(prev) = panel.hovered {
-        let from = hover_now(panel, prev);
-        panel.hover_fade.insert(prev, (from, now));
-    }
+    // Both legs are read before the flip: `hover_now` answers against
+    // the CURRENT `hovered`, so reading the entering sensor afterwards
+    // reported it as already at 1 and its fade never ran (the leaving
+    // one worked, which is why only the fade-in looked missing).
+    let prev = panel.hovered.map(|key| (key, hover_now(panel, key)));
+    let cur = next.map(|key| (key, hover_now(panel, key)));
     panel.hovered = next;
-    if let Some(cur) = next {
-        let from = hover_now(panel, cur);
-        panel.hover_fade.insert(cur, (from, now));
+    if let Some((key, from)) = prev {
+        panel.hover_fade.insert(key, (from, now));
+    }
+    if let Some((key, from)) = cur {
+        panel.hover_fade.insert(key, (from, now));
     }
 }
 

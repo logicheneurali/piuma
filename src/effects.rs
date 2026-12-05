@@ -44,6 +44,13 @@ fn ease_out(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
 
+/// Ease-in-out for the hover cross-fade: the change spreads over the
+/// whole window instead of landing almost entirely in the first frames
+/// (which is what `ease_out` does, and why a 240 ms fade read as a snap).
+fn smoothstep(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// A sheen must contrast with the value's text colour: white on a dark
 /// theme, black on a light one.
 fn highlight(color: Color) -> Color {
@@ -71,7 +78,7 @@ pub fn fade(color: Color, t: f32) -> Color {
 pub fn hover_alpha(from: f32, started: Instant, hovered: bool) -> f32 {
     let to = f32::from(hovered);
     let t = hover_progress(started).unwrap_or(1.0);
-    from + (to - from) * ease_out(t)
+    from + (to - from) * smoothstep(t)
 }
 
 /// Linear blend of two colours for a 0..1 cross-fade.
@@ -293,6 +300,18 @@ mod tests {
         // still on its way, which is what makes the fade visible.
         let midway = hover_alpha(0.0, Instant::now() - DURATION, true);
         assert!(midway > 0.0 && midway < 1.0, "still fading at 240 ms: {midway}");
+    }
+
+    /// The hover curve is ease-in-out: a quarter into the window it is
+    /// nowhere near the target yet, which is what makes the fade read as
+    /// movement instead of a snap.
+    #[test]
+    fn hover_curve_spreads_the_change() {
+        assert_eq!(smoothstep(0.0), 0.0);
+        assert!((smoothstep(0.5) - 0.5).abs() < 0.001);
+        assert_eq!(smoothstep(1.0), 1.0);
+        assert!(smoothstep(0.25) < 0.2, "{}", smoothstep(0.25));
+        assert!(smoothstep(0.75) > 0.8, "{}", smoothstep(0.75));
     }
 
     /// The colour blend hits both ends exactly and lands halfway in
