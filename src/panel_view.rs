@@ -734,18 +734,33 @@ fn bar_view<'a>(
         // column, leading the horizontal row (a thin bar has room only
         // sideways). Hidden by an empty name or `panel.section_title`.
         let title_size = font_size.saturating_add(2);
-        let title_el: Element<'a, Message> = container(
-            text(section.name.clone())
-                .color(title_color)
-                .size(title_size)
-                .font(font_obj)
-                .line_height(iced::widget::text::LineHeight::Absolute(
-                    bar_line_height(title_size).into(),
-                )),
-        )
-        .align_x(Alignment::Center)
-        .padding(content_pad)
-        .into();
+        // The label box comes in two paddings. The stacked column keeps
+        // the four-sided one — there it is the space around the title.
+        // The row gives it the horizontal inset only: a four-sided pad
+        // makes the box taller than the row's inner height, and an
+        // over-tall child is not centred by `align_y` (it lands at the
+        // start instead), which dropped the label ~2px below the sensors.
+        let title_box = || {
+            container(
+                text(section.name.clone())
+                    .color(title_color)
+                    .size(title_size)
+                    .font(font_obj)
+                    .line_height(iced::widget::text::LineHeight::Absolute(
+                        bar_line_height(title_size).into(),
+                    )),
+            )
+            .align_x(Alignment::Center)
+        };
+        let title_el: Element<'a, Message> = title_box().padding(content_pad).into();
+        let title_row_el: Element<'a, Message> = title_box()
+            .padding(iced::Padding {
+                top: 0.0,
+                right: content_pad as f32,
+                bottom: 0.0,
+                left: content_pad as f32,
+            })
+            .into();
 
         let sensors_inner: Element<'a, Message> = if stack_sensors {
             // Spaced like the horizontal row: stacked boxes must not
@@ -774,7 +789,7 @@ fn bar_view<'a>(
                 .padding(content_pad)
                 .align_y(Alignment::Center);
             if has_title {
-                row = row.push(title_el);
+                row = row.push(title_row_el);
             }
             row = row.extend(sensor_widgets);
             // `stretch` here means: horizontal section in a horizontal panel ->
