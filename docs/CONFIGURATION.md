@@ -155,6 +155,17 @@ the orientation of a panel with **no** anchor (the legacy single-bar
 setting) and the `thickness` stays global: a 28 px side bar fits icon
 sensors, not long text.
 
+**Floating bar.** `panel.gap` (px, default 0 = docked) lifts the bar off
+the edge(s) it anchors to and reserves the space it takes
+(`thickness + gap`): the compositor adds the margin to the exclusive
+zone on its own, so windows and the notification popup land just below
+the floating bar. While it floats the bar's outline corners round to
+`panel.floating_radius` (default: the `screen_corners` radius, then the
+section one) instead of squaring against the screen edge, the rounded
+screen-corner masks step aside unless the gap reaches their radius, and
+`tweaks.glass` blurs it like the docked bar. Tooltips, graph/calendar
+popups and the tray menus follow the bar's new origin.
+
 Sections are assigned **exclusively**: the first panel (the legacy
 `panel` placement) shows the sections **not** claimed by the later
 entries, so adding a secondary panel does not duplicate the main bar. An
@@ -276,7 +287,9 @@ panel ends count as touching when `align` parks a section there
 (`fill` = both ends, `left`/`top` = first section, `right`/`bottom` =
 last one, `center` = none). Touching sides (corner included) render
 square — background and border flush with the screen — only the sides
-*away* from the edge keep the rounded corners.
+*away* from the edge keep the rounded corners. A floating bar
+(`panel.gap > 0`) marks the same outline sides but rounds them to
+`panel.floating_radius` instead of squaring them.
 
 `"collapsible": true` on a section (a toggle in `piuma-setup`'s section
 card, written only when on) adds a dot handle at the start of that

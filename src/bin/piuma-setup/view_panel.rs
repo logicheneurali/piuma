@@ -6,7 +6,7 @@ use iced::{Element, Length};
 use crate::controls::{
     align_row, anchor_grid, border_type_options, color_control, color_control_over, font_families,
     form_grid, input, invalid_under, monitor_outputs, notif_position_grid,
-    options_with_current, picklist, slider_control, DEFAULT_OPTION,
+    options_with_current, picklist, slider_control, slider_control_over, DEFAULT_OPTION,
 };
 use crate::style::*;
 use crate::state::{Message, PiumaSetup};
@@ -16,6 +16,7 @@ pub(crate) fn panel_settings(state: &PiumaSetup) -> Element<'_, Message> {
     let pal = palette(&state.config);
     let font_size = state.config.font_size;
     let thickness = state.config.thickness;
+    let gap = state.config.gap;
     let anchor = state.config.anchor.clone().unwrap_or_default();
     let align = state.config.align.clone().unwrap_or_default();
     let value_effect = state
@@ -60,6 +61,30 @@ pub(crate) fn panel_settings(state: &PiumaSetup) -> Element<'_, Message> {
                 .width(Length::Fill)
                 .into(),
             state.field_err("panel.thickness"),
+        )),
+        ("Floating gap", invalid_under(
+            Row::new()
+                .push(Slider::new(0..=64, gap, Message::GapChanged).width(Length::Fill))
+                .push(text(format!("{}px", gap)).size(BODY).width(48))
+                .spacing(8)
+                .width(Length::Fill)
+                .into(),
+            state.field_err("panel.gap"),
+        )),
+        ("Floating radius", slider_control_over(
+            0..=64,
+            state.config.floating_radius.map(|r| r as i32).unwrap_or(-1),
+            state.field_err("panel.floating_radius"),
+            Some(
+                state
+                    .config
+                    .screen_corners
+                    .as_ref()
+                    .map(|c| c.radius as i32)
+                    .unwrap_or(0),
+            ),
+            Message::FloatingRadiusChanged,
+            Some(Message::FloatingRadiusChanged(-1)),
         )),
         ("Sections layout", invalid_under(
             picklist(

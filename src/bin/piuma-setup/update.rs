@@ -369,6 +369,10 @@ fn update_inner(state: &mut PiumaSetup, message: Message) -> Task<Message> {
             state.wallpaper_thumbs.extend(batch);
         }
         Message::ThicknessChanged(value) => state.config.thickness = value,
+        Message::GapChanged(value) => state.config.gap = value,
+        Message::FloatingRadiusChanged(value) => {
+            state.config.floating_radius = (value >= 0).then_some(value as u32)
+        }
         Message::DefaultsStyleChanged(field, value) => {
             let d = &mut state.config.sensor_defaults;
             let v = if value.is_empty() { None } else { Some(value) };

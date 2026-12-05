@@ -994,6 +994,40 @@ fn video_dim_tweaks_roundtrip() {
     assert!(config::validate_config(&parsed).is_empty());
 }
 
+/// The floating-bar keys stay out of the file at their defaults and
+/// round-trip once set, so a save from the setup never docks a floating
+/// bar (or drops its radius).
+#[test]
+fn floating_bar_keys_roundtrip() {
+    let mut s = test_state();
+    let bare: JsonValue = serde_json::from_str(&s.serialize().unwrap()).unwrap();
+    assert!(
+        bare["panel"].get("gap").is_none() && bare["panel"].get("floating_radius").is_none(),
+        "a docked bar writes neither key"
+    );
+
+    let _ = update(&mut s, Message::GapChanged(8));
+    let _ = update(&mut s, Message::FloatingRadiusChanged(-1));
+    let saved = s.serialize().unwrap();
+    let parsed: config::Config = serde_json::from_str(&saved).unwrap();
+    assert_eq!(parsed.panel.gap, Some(8));
+    assert_eq!(
+        parsed.panel.floating_radius, None,
+        "auto leaves the radius to the bar's screen-corner fallback"
+    );
+    assert!(config::validate_config(&parsed).is_empty());
+
+    let _ = update(&mut s, Message::FloatingRadiusChanged(12));
+    let parsed: config::Config = serde_json::from_str(&s.serialize().unwrap()).unwrap();
+    assert_eq!(parsed.panel.floating_radius, Some(12));
+
+    // A reload keeps both.
+    let mut back = test_state();
+    back.load_from_json(&s.serialize().unwrap()).unwrap();
+    assert_eq!(back.config.gap, 8);
+    assert_eq!(back.config.floating_radius, Some(12));
+}
+
 /// Glass: first touch seeds the bar's defaults, the opacity round-trips
 /// as 0.05..1.0 and parses back into the bar.
 #[test]

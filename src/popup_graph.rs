@@ -367,6 +367,7 @@ pub(crate) fn graph_popup_view<'a>(panel: &'a Panel, gp: &GraphPopup) -> Element
         st.border_radius.min(u16::MAX as u32) as u16,
         &st.border_type,
         [false, false, false, false],
+        0.0,
         // The content carries the padding; the box only draws its border.
         iced::Padding::ZERO,
         Length::Fill,

@@ -7,8 +7,8 @@ use crate::menus::MENU_PAD;
 use crate::text_width;
 use crate::tray;
 use crate::{
-    panel_anchor, panel_font, panel_thickness, popup_output_option, popup_style, styled_box,
-    BarTooltip, DEFAULT_FONT_SIZE,
+    panel_anchor, panel_font, panel_gap, panel_thickness, popup_output_option, popup_style,
+    styled_box, BarTooltip, DEFAULT_FONT_SIZE,
 };
 use crate::{Message, Panel};
 use iced::font::Font;
@@ -188,10 +188,13 @@ pub(crate) fn bar_edge(
 /// (tooltip, graph link and calendar) must derive its own.
 pub(crate) fn cursor_bar(panel: &Panel) -> (Anchor, (i32, i32)) {
     let at = tooltip_cursor_point(panel);
-    let thickness = panel_thickness(&panel.config) as i32;
+    let bar = panel_thickness(&panel.config) as i32;
+    let gap = panel_gap(&panel.config) as i32;
     let (sw, sh) = tooltip_screen_size();
-    let anchor = bar_edge(at, thickness, sw, sh).unwrap_or_else(|| panel_anchor(&panel.config));
-    (anchor, tray::bar_origin_for(anchor, thickness, sw, sh))
+    // The bar's strip, from the screen edge inward.
+    let anchor =
+        bar_edge(at, bar + gap, sw, sh).unwrap_or_else(|| panel_anchor(&panel.config));
+    (anchor, tray::bar_origin_for(anchor, bar, gap, sw, sh))
 }
 
 /// The cursor's global position straight from the compositor.
@@ -288,7 +291,9 @@ fn open(
     };
     let h = text_h.saturating_add(2 * TOOLTIP_PAD_Y).saturating_add(bar);
     let at = tooltip_cursor_point(panel);
-    let thickness = panel_thickness(&panel.config) as i32;
+    // Distance from the screen edge to the bar's far edge: the surface
+    // plus the gap it floats at.
+    let thickness = (panel_thickness(&panel.config) + panel_gap(&panel.config)) as i32;
     let anchor =
         bar_edge(at, thickness, sw, sh).unwrap_or_else(|| panel_anchor(&panel.config));
     let (anchor, margin) = tooltip_placement(anchor, at, w, h, thickness, sw, sh);
@@ -449,6 +454,7 @@ pub(crate) fn tooltip_window_view(panel: &Panel) -> Element<'_, Message> {
         st.border_radius.min(u16::MAX as u32) as u16,
         &st.border_type,
         [false, false, false, false],
+        0.0,
         iced::Padding::ZERO,
         Length::Fill,
         Length::Fill,

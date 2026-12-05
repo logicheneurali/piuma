@@ -264,6 +264,15 @@ pub struct PanelConfig {
     pub output: Option<String>,
     /// Panel thickness (fixed surface dimension) in px; `None` = 32.
     pub thickness: Option<u32>,
+    /// Gap (px) between the bar and the screen edge it anchors to;
+    /// absent = 0, the bar stays flush. The reserved strip grows with it
+    /// (`thickness + gap`), so windows never slip under a floating bar.
+    pub gap: Option<u32>,
+    /// Radius of the floating bar's outer corners; absent = the
+    /// `screen_corners` radius, then the section one. Ignored while the
+    /// bar is flush (`gap` 0), where the screen edges square those
+    /// corners (roadmap M3).
+    pub floating_radius: Option<u32>,
     /// Style applied to every sensor; per-sensor values take precedence.
     pub sensor_defaults: Option<SensorDefaults>,
     /// Style applied to every section; per-section values take precedence.
@@ -1066,6 +1075,8 @@ pub fn default_config() -> Config {
             align: Some("center".to_string()),
             output: None,
             thickness: None,
+            gap: None,
+            floating_radius: None,
             sensor_defaults: None,
             section_defaults: None,
             notifications: None,
@@ -1263,6 +1274,8 @@ pub fn validate_config(cfg: &Config) -> Vec<ConfigError> {
         &["dark", "light"],
     );
     err_range_u32(&mut errors, "panel.thickness", p.thickness, 4, 256);
+    err_range_u32(&mut errors, "panel.gap", p.gap, 0, 256);
+    err_range_u32(&mut errors, "panel.floating_radius", p.floating_radius, 0, 256);
     err_range_u32(&mut errors, "panel.font_size", p.font_size, 1, 256);
     err_range_u32(&mut errors, "panel.icon_size", p.icon_size, 4, 48);
     err_range_u32(&mut errors, "panel.default_section_weight", p.default_section_weight, 1, 1000);
@@ -2894,6 +2907,30 @@ mod tests {
             let errors = validate(&json);
             assert_eq!(errors.len(), 1, "one error for {bad}: {errors:?}");
             assert_eq!(errors[0].path, "panel.icon_size");
+        }
+    }
+
+    /// The floating-bar keys: absent = docked (no error), 0..=256 valid,
+    /// outside rejected at its own path.
+    #[test]
+    fn floating_bar_keys_validate_their_range() {
+        let validate = |json: &str| {
+            let cfg: Config = serde_json::from_str(json).expect("config must parse");
+            validate_config(&cfg)
+        };
+        assert!(validate(r#"{"panel":{"gap":0,"floating_radius":0,"sections":[]}}"#).is_empty());
+        assert!(validate(r#"{"panel":{"gap":8,"floating_radius":12,"sections":[]}}"#).is_empty());
+        assert!(validate(r#"{"panel":{"gap":256,"floating_radius":256,"sections":[]}}"#).is_empty());
+        for (json, path) in [
+            (r#"{"panel":{"gap":257,"sections":[]}}"#, "panel.gap"),
+            (
+                r#"{"panel":{"floating_radius":257,"sections":[]}}"#,
+                "panel.floating_radius",
+            ),
+        ] {
+            let errors = validate(json);
+            assert_eq!(errors.len(), 1, "one error for {json}: {errors:?}");
+            assert_eq!(errors[0].path, path);
         }
     }
 

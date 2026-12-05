@@ -631,6 +631,7 @@ pub(crate) fn view<'a>(panel: &'a Panel, menu: &'a WindowMenu) -> Element<'a, Me
         st.border_radius,
         &st.border_type,
         [false; 4],
+        0.0,
         Padding::from(st.padding as f32),
         // The surface is exactly this size: fill it (a shrink box would
         // leave the pill smaller than the surface it was created for).

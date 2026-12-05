@@ -94,6 +94,13 @@ pub(crate) fn sync_corners(panel: &mut Panel) -> Command<Message> {
         .screen_corners
         .as_ref()
         .filter(|c| c.enable)
+        // A floating bar lifts off the screen corner: the mask would
+        // paint its square over the bar's own corner, so it only stays
+        // when the gap clears the mask entirely.
+        .filter(|c| {
+            let gap = crate::panel_gap(&panel.config);
+            gap == 0 || gap >= c.radius.clamp(1, 256)
+        })
         .map(|c| c.radius.clamp(1, 256));
     let desired: Vec<String> = match wanted {
         Some(radius) => monitor_names()

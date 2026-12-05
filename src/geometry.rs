@@ -73,6 +73,54 @@ pub(crate) fn panel_thickness(config: &config::Config) -> u32 {
         .max(1)
 }
 
+/// Gap (px) between the bar's surface and the screen edge it anchors
+/// to: `panel.gap`, 0 when absent (the historic flush bar). Clamped like
+/// the thickness, so a hand-edited config cannot push the bar away.
+pub(crate) fn panel_gap(config: &config::Config) -> u32 {
+    config.panel.gap.unwrap_or(0).min(256)
+}
+
+/// Radius of the floating bar's outer corners: `panel.floating_radius`,
+/// then the rounded-screen-corners radius, then the section default.
+pub(crate) fn floating_radius(config: &config::Config) -> f32 {
+    config
+        .panel
+        .floating_radius
+        .or_else(|| config.panel.screen_corners.as_ref().map(|c| c.radius))
+        .or_else(|| {
+            config
+                .panel
+                .section_defaults
+                .as_ref()
+                .and_then(|d| config::style_num(d.border_radius))
+        })
+        .unwrap_or(0) as f32
+}
+
+/// The strip the bar really takes from its screen edge: the gap it
+/// floats at plus the surface. wlroots adds the margin to the exclusive
+/// zone on its own, so this is for what must stay clear of the bar
+/// (popup shifts), not for the layer's `exclusive_zone`.
+pub(crate) fn panel_reserved_strip(config: &config::Config) -> i32 {
+    (panel_thickness(config) + panel_gap(config)) as i32
+}
+
+/// Layer margin that lifts the bar `panel.gap` px off the edge(s) it
+/// anchors to: zero while docked, which is the protocol default.
+pub(crate) fn panel_margin(config: &config::Config, anchor: Option<&str>) -> Margin {
+    let gap = panel_gap(config) as i32;
+    if gap == 0 {
+        return Margin::default();
+    }
+    let anchor = panel_anchor_for(config, anchor);
+    Margin {
+        top: if anchor.contains(Anchor::Top) { gap } else { 0 },
+        right: if anchor.contains(Anchor::Right) { gap } else { 0 },
+        bottom: if anchor.contains(Anchor::Bottom) { gap } else { 0 },
+        left: if anchor.contains(Anchor::Left) { gap } else { 0 },
+    }
+}
+
 /// Panel size (as the LayerSurface requests it).
 ///
 /// The surface matches the screen on the axis *perpendicular* to the panel
@@ -237,10 +285,16 @@ pub(crate) fn section_touch_for(
 }
 
 /// Border radius per corner for roadmap M3: `touch = [top, right, bottom,
-/// left]`; a corner renders square when **either** of its two sides is flush
-/// with a screen edge, rounded to `radius` otherwise.
-pub(crate) fn corner_radius(touch: [bool; 4], radius: f32) -> iced::border::Radius {
-    let corner = |flush: bool| if flush { 0.0 } else { radius };
+/// left]`; a corner whose sides are flush with an edge renders with
+/// `edge_radius` when **either** side is marked, rounded to `radius`
+/// otherwise. `edge_radius` is 0 for a docked bar (the screen edge
+/// squares it) and the floating radius for a bar that stands off the edge.
+pub(crate) fn corner_radius(
+    touch: [bool; 4],
+    radius: f32,
+    edge_radius: f32,
+) -> iced::border::Radius {
+    let corner = |flush: bool| if flush { edge_radius } else { radius };
     iced::border::Radius {
         top_left: corner(touch[0] || touch[3]),
         top_right: corner(touch[0] || touch[1]),
@@ -251,14 +305,21 @@ pub(crate) fn corner_radius(touch: [bool; 4], radius: f32) -> iced::border::Radi
 
 /// Per-corner radius of the leaf shapes: `right` rounds the top-left and
 /// bottom-right corners, `left` rounds the top-right and bottom-left
-/// ones; every other corner is square. A corner flush with a screen edge
-/// stays square too, like every other border type.
-pub(crate) fn leaf_radius(touch: [bool; 4], radius: f32, right: bool) -> iced::border::Radius {
+/// ones; every other corner is square. A corner on a marked edge follows
+/// [`corner_radius`]'s rule too.
+pub(crate) fn leaf_radius(
+    touch: [bool; 4],
+    radius: f32,
+    edge_radius: f32,
+    right: bool,
+) -> iced::border::Radius {
     let corner = |enabled: bool, flush: bool| {
-        if enabled && !flush {
-            radius
-        } else {
+        if !enabled {
             0.0
+        } else if flush {
+            edge_radius
+        } else {
+            radius
         }
     };
     iced::border::Radius {
@@ -402,12 +463,12 @@ mod tests {
     /// and a section touching nothing keeps the pre-M3 look on all corners.
     #[test]
     fn corner_radius_squares_only_corners_by_touching_sides() {
-        let r = corner_radius([true, false, false, true], 12.0);
+        let r = corner_radius([true, false, false, true], 12.0, 0.0);
         assert_eq!(r.top_left, 0.0); // top AND left touch
         assert_eq!(r.top_right, 0.0); // top touches (right does not)
         assert_eq!(r.bottom_left, 0.0); // left touches (bottom does not)
         assert_eq!(r.bottom_right, 12.0); // neither side touches
-        let none = corner_radius([false; 4], 12.0);
+        let none = corner_radius([false; 4], 12.0, 0.0);
         assert_eq!(
             (
                 none.top_left,
@@ -417,13 +478,18 @@ mod tests {
             ),
             (12.0, 12.0, 12.0, 12.0)
         );
+        // Floating bar: the same marked sides round to the edge radius
+        // instead of squaring, the untouched ones keep the section radius.
+        let float = corner_radius([true, false, false, true], 12.0, 6.0);
+        assert_eq!(float.top_left, 6.0);
+        assert_eq!(float.bottom_right, 12.0);
     }
 
-    /// The leaf shapes round only their diagonal; a flush screen edge
-    /// still squares the corners it touches.
+    /// The leaf shapes round only their diagonal; a marked edge takes the
+    /// edge radius (0 squares it, like a docked bar).
     #[test]
     fn leaf_radius_rounds_only_its_diagonal() {
-        let right = leaf_radius([false; 4], 10.0, true);
+        let right = leaf_radius([false; 4], 10.0, 0.0, true);
         assert_eq!(
             (
                 right.top_left,
@@ -433,7 +499,7 @@ mod tests {
             ),
             (10.0, 0.0, 10.0, 0.0)
         );
-        let left = leaf_radius([false; 4], 10.0, false);
+        let left = leaf_radius([false; 4], 10.0, 0.0, false);
         assert_eq!(
             (
                 left.top_left,
@@ -445,11 +511,43 @@ mod tests {
         );
         // The top side is flush: leaf-right loses the top-left round and
         // leaf-left loses the top-right one.
-        assert_eq!(leaf_radius([true, false, false, false], 10.0, true).top_left, 0.0);
+        assert_eq!(leaf_radius([true, false, false, false], 10.0, 0.0, true).top_left, 0.0);
         assert_eq!(
-            leaf_radius([true, false, false, false], 10.0, false).top_right,
+            leaf_radius([true, false, false, false], 10.0, 0.0, false).top_right,
             0.0
         );
+        // Floating: that same corner rounds to the edge radius.
+        assert_eq!(
+            leaf_radius([true, false, false, false], 10.0, 6.0, true).top_left,
+            6.0
+        );
+    }
+
+    /// A bar is docked unless `panel.gap` says otherwise, and the floating
+    /// radius falls back through the screen-corner radius to the section one.
+    #[test]
+    fn floating_bar_geometry_defaults_to_docked() {
+        let cfg = serde_json::from_str::<config::Config>(
+            r#"{"panel":{"sections":[{"name":"top","sensors":[]}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(panel_gap(&cfg), 0);
+        assert_eq!(floating_radius(&cfg), 0.0);
+
+        let cfg = serde_json::from_str::<config::Config>(
+            r#"{"panel":{"gap":8,"floating_radius":6,"sections":[{"name":"top","sensors":[]}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(panel_gap(&cfg), 8);
+        assert_eq!(floating_radius(&cfg), 6.0);
+
+        // With no explicit radius the rounded screen corners decide.
+        let cfg = serde_json::from_str::<config::Config>(
+            r##"{"panel":{"gap":8,"screen_corners":{"enable":true,"color":"#000000","radius":14},
+                "sections":[{"name":"top","sensors":[]}]}}"##,
+        )
+        .unwrap();
+        assert_eq!(floating_radius(&cfg), 14.0);
     }
 
     /// The content inset is a config value now, so the two setup sliders

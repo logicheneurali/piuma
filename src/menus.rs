@@ -332,6 +332,7 @@ pub(crate) fn tray_menu_view_with<'a>(
         st.border_radius.min(u16::MAX as u32) as u16,
         &st.border_type,
         [false, false, false, false],
+        0.0,
         // The list carries the padding; the box only draws its border.
         iced::Padding::ZERO,
         Length::Fill,
@@ -422,7 +423,7 @@ pub(crate) fn taskbar_menu_view_with(panel: &Panel) -> Element<'_, Message> {
                 background: (panel.taskbar_menu_hover == Some(row))
                     .then_some(Background::Color(st.bg_hover)),
                 border: iced::Border {
-                    radius: corner_radius(touch, radius),
+                    radius: corner_radius(touch, radius, 0.0),
                     ..Default::default()
                 },
                 ..ContainerStyle::default()
@@ -453,6 +454,7 @@ pub(crate) fn taskbar_menu_view_with(panel: &Panel) -> Element<'_, Message> {
         st.border_radius.min(u16::MAX as u32) as u16,
         &st.border_type,
         [false, false, false, false],
+        0.0,
         // The list carries the padding; the box only draws its border.
         iced::Padding::ZERO,
         Length::Fill,

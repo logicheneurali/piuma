@@ -283,7 +283,7 @@ pub(crate) fn calendar_popup_view<'a>(
                     ContainerStyle {
                         background: Some(Background::Color(accent)),
                         border: iced::Border {
-                            radius: corner_radius([false; 4], 4.0),
+                            radius: corner_radius([false; 4], 4.0, 0.0),
                             ..iced::Border::default()
                         },
                         ..ContainerStyle::default()
@@ -310,6 +310,7 @@ pub(crate) fn calendar_popup_view<'a>(
         st.border_radius.min(u16::MAX as u32) as u16,
         &st.border_type,
         [false, false, false, false],
+        0.0,
         // The content carries the padding; the box only draws its border.
         iced::Padding::ZERO,
         Length::Fill,

@@ -115,6 +115,9 @@ pub enum Message {
     /// Sidebar category switch (roadmap N4).
     TabSelected(Tab),
     ThicknessChanged(u32),
+    GapChanged(u32),
+    /// -1 = key absent (the bar falls back to the screen-corner radius).
+    FloatingRadiusChanged(i32),
     /// Sensor style defaults: (field name, value) and (field name, number)
     /// for the fields of `panel.sensor_defaults`.
     DefaultsStyleChanged(String, String),

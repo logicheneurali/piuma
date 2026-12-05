@@ -83,7 +83,8 @@ mod xdg;
 
 use corners::sync_corners;
 use geometry::{
-    corner_radius, panel_anchor, panel_anchor_for, panel_size, panel_thickness, placement_rect,
+    corner_radius, floating_radius, panel_anchor, panel_anchor_for, panel_gap, panel_margin,
+    panel_reserved_strip, panel_size, panel_thickness, placement_rect,
 };
 use menus::{
     fit_menu_labels, menu_arrow_h, menu_placement, menu_row_h, menu_size_shown,
@@ -455,6 +456,7 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
             // layout/align differ from what is applied, surface geometry).
             let mut geometry_changed = false;
             let mut zone_changed = false;
+            let mut margin_changed = false;
             // Any reload re-anchors/resizes the popup too: the popup style
             // (font/padding) lives in the config without affecting the bar's
             // own geometry, so its reposition rides on this flag.
@@ -507,7 +509,7 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                         panel.first_anchor.as_deref(),
                     );
                     let anchor = panel_anchor_for(&panel.config, panel.first_anchor.as_deref());
-                    let zone = panel_thickness(&panel.config) as i32;
+                    let zone = panel_reserved_strip(&panel.config);
                     if size != panel.last_size || anchor != panel.last_anchor {
                         panel.last_size = size;
                         panel.last_anchor = anchor;
@@ -516,6 +518,13 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                     if zone != panel.last_exclusive_zone {
                         panel.last_exclusive_zone = zone;
                         zone_changed = true;
+                    }
+                    // The floating gap rides a margin, not a resize: a
+                    // reload that changes `panel.gap` must move the bar.
+                    let margin = panel_margin(&panel.config, panel.first_anchor.as_deref());
+                    if margin != panel.last_margin {
+                        panel.last_margin = margin;
+                        margin_changed = true;
                     }
                     reload_toast = Some(if errors.is_empty() {
                         "Config reloaded".to_string()
@@ -573,6 +582,13 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                     cmds.push(Command::done(Message::ExclusiveZoneChange {
                         id: bar_id,
                         zone_size: panel.last_exclusive_zone,
+                    }));
+                }
+                if margin_changed {
+                    // Move the surface to the new floating gap.
+                    cmds.push(Command::done(Message::MarginChange {
+                        id: bar_id,
+                        margin: panel.last_margin,
                     }));
                 }
                 // Glass: the surfaces were created with the right blur at

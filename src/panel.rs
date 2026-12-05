@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::time::{Instant, SystemTime};
 
 use iced::Color;
-use iced_exwlshell::reexport::Anchor;
+use iced_exwlshell::reexport::{Anchor, Margin};
 use iced_exwlshell::settings::LayerSize;
 
 
@@ -226,9 +226,13 @@ pub(crate) struct Panel {
     /// reload to decide whether a runtime `LayoutChange` is needed.
     pub(crate) last_size: LayerSize,
     pub(crate) last_anchor: Anchor,
-    /// Exclusive zone currently applied (equals the panel thickness, the
-    /// space hyprland subtracts for windows); re-sent when it changes.
+    /// Exclusive zone currently applied (equals the panel thickness plus
+    /// the floating gap, the space hyprland subtracts for windows);
+    /// re-sent when it changes.
     pub(crate) last_exclusive_zone: i32,
+    /// Layer margin currently applied (the floating gap on the anchored
+    /// edge); re-sent when it changes.
+    pub(crate) last_margin: Margin,
     /// Last known cursor position, window-relative: feeds the screen-coordinate
     /// hints of tray activation (see `tray::hint_point`).
     pub(crate) last_cursor: Option<(f32, f32)>,

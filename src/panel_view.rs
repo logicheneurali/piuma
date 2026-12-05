@@ -26,7 +26,8 @@ use crate::tooltip::tooltip_window_view;
 use crate::wallpaper_ui::wallpaper_view;
 use crate::{
     bar_line_height, config, dashboard_view, effects, icons, osd,
-    panel_anchor_for, panel_thickness, popup_anim, power_menu, screensaver, styled_box,
+    floating_radius, panel_anchor_for, panel_gap, panel_thickness, popup_anim, power_menu,
+    screensaver, styled_box,
     sensors, taskbar_menu_view, text_width, theme_menu, tray, tray_menu_view, video_dim,
     volume_ui, window_menu,
     windows, workspace,
@@ -221,11 +222,21 @@ fn bar_view<'a>(
         .as_ref()
         .and_then(|defaults| defaults.respect_screen_edges)
         .unwrap_or(false);
+    // A floating bar (`panel.gap`) stands off every screen edge: its
+    // outline sides no longer square, they round to the floating radius
+    // (and the marked sides of `section_touch_for` are exactly that
+    // outline).
+    let floating = panel_gap(&panel.config) > 0;
+    let edge_radius = if floating {
+        floating_radius(&panel.config)
+    } else {
+        0.0
+    };
     let touch_anchor = panel_anchor_for(&panel.config, layout.anchor.as_deref());
     let touch_align = layout.align.as_deref().unwrap_or("center");
     for (position, section_idx) in visible.iter().copied().enumerate() {
         let section = &panel.sections[section_idx];
-        let touch = if respect_edges {
+        let touch = if respect_edges || floating {
             section_touch_for(
                 touch_anchor,
                 touch_align,
@@ -691,6 +702,7 @@ fn bar_view<'a>(
                 &s.border_type,
                 // Sensors sit inside sections: never on a screen edge.
                 [false, false, false, false],
+                0.0,
                 pad,
                 box_w,
                 box_h,
@@ -868,6 +880,7 @@ fn bar_view<'a>(
             section.border_radius,
             &section.border_type,
             touch,
+            edge_radius,
             iced::Padding::ZERO,
             if vertical { Length::Fill } else { Length::Shrink },
             if vertical { Length::Shrink } else { Length::Fill },

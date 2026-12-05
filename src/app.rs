@@ -16,7 +16,9 @@ use crate::tweaks;
 use crate::graphs;
 use crate::layouts;
 use crate::hover::HoverGate;
-use crate::geometry::{panel_anchor_for, panel_size, panel_thickness};
+use crate::geometry::{
+    panel_anchor_for, panel_margin, panel_reserved_strip, panel_size, panel_thickness,
+};
 use crate::screensaver;
 use crate::sensor_apply::config_file_state;
 use crate::styles::resolve_styles;
@@ -221,7 +223,7 @@ pub(crate) fn run() -> Result<(), iced_exwlshell::Error> {
                     let size =
                         panel_size(&cfg, screens[0].0, layouts[0].anchor.as_deref());
                     let anchor = panel_anchor_for(&cfg, layouts[0].anchor.as_deref());
-                    let zone = panel_thickness(&cfg) as i32;
+                    let zone = panel_reserved_strip(&cfg);
                     let graphs = graphs::History::new(&cfg.panel.sections);
                     // Colour chains resolve once, off the tick (see
                     // `restyle`): the palette starts absent, so the
@@ -249,6 +251,7 @@ pub(crate) fn run() -> Result<(), iced_exwlshell::Error> {
                         last_size: size,
                         last_anchor: anchor,
                         last_exclusive_zone: zone,
+                        last_margin: panel_margin(&cfg, layouts[0].anchor.as_deref()),
                         last_cursor: None,
                         popup: None,
                         closing: Vec::new(),
@@ -332,7 +335,7 @@ pub(crate) fn run() -> Result<(), iced_exwlshell::Error> {
                             layer: Layer::Top,
                             anchor: panel_anchor_for(&cfg, layout.anchor.as_deref()),
                             exclusive_zone: Some(panel_thickness(&cfg) as i32),
-                            margin: None,
+                            margin: Some(panel_margin(&cfg, layout.anchor.as_deref())),
                             keyboard_interactivity: KeyboardInteractivity::None,
                             output_option: layout_output_option(&layout),
                             events_transparent: false,
@@ -358,6 +361,7 @@ pub(crate) fn run() -> Result<(), iced_exwlshell::Error> {
                     // Reserve exactly the configured thickness: a constant
                     // here would leave dead space whenever thickness != 32.
                     exclusive_zone: panel_thickness(&panel_config) as i32,
+                    margin: panel_margin(&panel_config, layouts[0].anchor.as_deref()),
                     anchor: panel_anchor_for(&panel_config, layouts[0].anchor.as_deref()),
                     layer: Layer::Top,
                     start_mode: start_mode_for_layout(&layouts[0]),

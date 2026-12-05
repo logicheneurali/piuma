@@ -475,6 +475,13 @@ pub struct PiumaConfig {
     /// Extra panels after the first one.
     pub panels: Vec<PanelDraft>,
     pub thickness: u32,
+    /// `panel.gap`: distance from the screen edge the bar anchors to;
+    /// 0 = docked (the historic flush bar).
+    pub gap: u32,
+    /// `panel.floating_radius`: radius of the floating bar's outer
+    /// corners; `None` = key absent (the bar falls back to the
+    /// screen-corner radius, then the section one).
+    pub floating_radius: Option<u32>,
     pub sensor_defaults: SensorDefaults,
     pub section_defaults: SectionDefaults,
     /// `panel.notifications`: presence gates piuma's D-Bus server, so
@@ -676,6 +683,8 @@ impl Default for PiumaConfig {
             root_sections_text: String::new(),
             panels: Vec::new(),
             thickness: 32,
+            gap: 0,
+            floating_radius: None,
             sensor_defaults: SensorDefaults::default(),
             section_defaults: SectionDefaults::default(),
             notifications: None,
@@ -919,6 +928,18 @@ impl PiumaSetup {
             ROOT_PANELS_PLACEHOLDER.with(|slot| *slot.borrow_mut() = Some(root_panels));
         }
         panel.insert("thickness".to_string(), JsonValue::Number(self.config.thickness.into()));
+        // The floating bar is the exception, not the rule: the key stays
+        // out until the user floats the bar (absent = docked), and the
+        // radius stays out while it follows the screen corners.
+        if self.config.gap > 0 {
+            panel.insert("gap".to_string(), JsonValue::Number(self.config.gap.into()));
+        }
+        if let Some(radius) = self.config.floating_radius {
+            panel.insert(
+                "floating_radius".to_string(),
+                JsonValue::Number(radius.into()),
+            );
+        }
 
         // `panel.notifications`: whole block in or out (it gates the D-Bus
         // server); the editor writes every key explicitly, style included.
@@ -1266,6 +1287,8 @@ impl PiumaSetup {
             root_sections_text: String::new(),
             panels: Vec::new(),
             thickness: 32,
+            gap: 0,
+            floating_radius: None,
             sensor_defaults: SensorDefaults::default(),
             section_defaults: SectionDefaults::default(),
             notifications: None,
@@ -1548,6 +1571,13 @@ impl PiumaSetup {
         }
         // Absent thickness resets to 32 (the config was reset at the top).
         self.config.thickness = panel.get("thickness").and_then(|v| v.as_u64()).map(|t| t as u32).unwrap_or(32);
+        // The floating keys default to the docked bar and to "as the
+        // screen corners" (key absent), like piuma's own defaults.
+        self.config.gap = panel.get("gap").and_then(|v| v.as_u64()).map(|g| g as u32).unwrap_or(0);
+        self.config.floating_radius = panel
+            .get("floating_radius")
+            .and_then(|v| v.as_u64())
+            .map(|r| r as u32);
         // `panel.notifications`: block presence gates piuma's D-Bus server;
         // missing/negative keys resolve to piuma's runtime defaults (server
         // 5000/20/true, popup white on black with a grey border).

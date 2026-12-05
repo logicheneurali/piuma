@@ -126,6 +126,7 @@ pub fn row<'a>(
                 &style.border_type,
                 // Sensors sit inside sections: never on a screen edge.
                 [false, false, false, false],
+                0.0,
                 // Same rule as the sensor boxes: padding on the horizontal
                 // axis only, the label centres itself vertically.
                 iced::Padding {

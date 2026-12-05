@@ -1181,26 +1181,28 @@ pub fn bar_origin(panel: &crate::Panel) -> (i32, i32) {
     bar_origin_for(
         panel.last_anchor,
         crate::panel_thickness(&panel.config) as i32,
+        crate::panel_gap(&panel.config) as i32,
         unsafe { crate::SCREEN_WIDTH } as i32,
         unsafe { crate::SCREEN_HEIGHT } as i32,
     )
 }
 
 /// The bar surface's origin inside its output: the bar spans the output
-/// along its long axis, so only the anchored edge shifts it. Explicit
-/// anchor/size let a secondary panel (whose edge is not the shared
-/// state's `last_anchor`) compute its own origin.
-pub fn bar_origin_for(anchor: Anchor, thickness: i32, sw: i32, sh: i32) -> (i32, i32) {
+/// along its long axis, so only the anchored edge shifts it — plus the
+/// `gap` it floats at (`panel.gap`, 0 while docked). Explicit anchor/size
+/// let a secondary panel (whose edge is not the shared state's
+/// `last_anchor`) compute its own origin.
+pub fn bar_origin_for(anchor: Anchor, thickness: i32, gap: i32, sw: i32, sh: i32) -> (i32, i32) {
     // A vertical bar also anchors Top|Bottom (to stretch its height):
     // the side edges decide first, or it would read as a bottom bar.
     if anchor.contains(Anchor::Right) {
-        (sw - thickness, 0)
+        (sw - gap - thickness, gap)
     } else if anchor.contains(Anchor::Left) {
-        (0, 0)
+        (gap, gap)
     } else if anchor.contains(Anchor::Bottom) {
-        (0, sh - thickness)
+        (0, sh - gap - thickness)
     } else {
-        (0, 0)
+        (0, gap)
     }
 }
 

@@ -135,7 +135,10 @@ save writes the new names into `piuma.json`.
 
 ## Styling Features
 
-- **Hover Effects**: Color changes on mouse hover
+- **Hover Effects**: The background, text and border cross-fade into
+  their hover colours over 240 ms instead of snapping — every `*_hover`
+  key shows, `border_color_hover` and `border_width_hover` included, and
+  a quick leave/enter resumes from where the fade stands
 - **Border Styling**: Customizable borders with radius and width
 - **Padding Control**: Space around sensor content
 - **Section-level Styling**: Background and text colors per section
@@ -153,6 +156,10 @@ save writes the new names into `piuma.json`.
 ## Panel Positioning
 
 - **Anchor Points**: top, bottom, left, right (supports combinations)
+- **Floating bar**: `panel.gap` lifts the bar off the edge it anchors to
+  and reserves the space it takes, so windows stop just below it; the
+  outline corners round to `panel.floating_radius` (default: the
+  screen-corners radius) instead of squaring against the screen edge
 - **Alignment Options**: left, center, right (top/bottom on vertical panels)
 - **Fill Mode**: `align: "fill"` spreads the sections across the whole panel
   with equal spacers, so the panel always spans 100% of the screen; with

@@ -75,9 +75,13 @@ pub(crate) fn styled_box<'a>(
     border_width: u16,
     border_radius: u16,
     border_type: &str,
-    // Sides `[top, right, bottom, left]` flush with a screen edge: they
-    // render square instead of rounded (roadmap M3; `[false; 4]` elsewhere).
+    // Sides `[top, right, bottom, left]` flush with an edge: they render
+    // square instead of rounded (roadmap M3; `[false; 4]` elsewhere) —
+    // or at `edge_radius` when the bar floats off that edge.
     touch: [bool; 4],
+    // Radius the marked sides take: 0 for a docked bar, the floating
+    // radius otherwise.
+    edge_radius: f32,
     // One inset for all four sides unless the caller breaks the symmetry
     // (the icon rows drop it on the thickness axis to fill the box).
     padding: iced::Padding,
@@ -143,8 +147,10 @@ pub(crate) fn styled_box<'a>(
                     // translucent colour shows no seams and nothing is ever
                     // drawn over the sensors.
                     style.border.radius = match leaf {
-                        Some(right) => leaf_radius(touch, border_radius as f32, right),
-                        None => corner_radius(touch, border_radius as f32),
+                        Some(right) => {
+                            leaf_radius(touch, border_radius as f32, edge_radius, right)
+                        }
+                        None => corner_radius(touch, border_radius as f32, edge_radius),
                     };
                 }
             }
