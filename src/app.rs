@@ -16,9 +16,7 @@ use crate::tweaks;
 use crate::graphs;
 use crate::layouts;
 use crate::hover::HoverGate;
-use crate::geometry::{
-    panel_anchor_for, panel_margin, panel_reserved_strip, panel_size, panel_thickness,
-};
+use crate::geometry::{panel_anchor_for, panel_margin, panel_size, panel_thickness};
 use crate::screensaver;
 use crate::sensor_apply::config_file_state;
 use crate::styles::resolve_styles;
@@ -223,7 +221,13 @@ pub(crate) fn run() -> Result<(), iced_exwlshell::Error> {
                     let size =
                         panel_size(&cfg, screens[0].0, layouts[0].anchor.as_deref());
                     let anchor = panel_anchor_for(&cfg, layouts[0].anchor.as_deref());
-                    let zone = panel_reserved_strip(&cfg);
+                    // The compositor adds the layer's margin to the zone
+                    // on its own: the zone is the surface, the gap rides
+                    // the margin. Tracking `thickness + gap` here made a
+                    // runtime gap change emit a zone the compositor then
+                    // stacked on top of the margin (reserved = 2*gap +
+                    // thickness), leaving dead space under the bar.
+                    let zone = panel_thickness(&cfg) as i32;
                     let graphs = graphs::History::new(&cfg.panel.sections);
                     // Colour chains resolve once, off the tick (see
                     // `restyle`): the palette starts absent, so the

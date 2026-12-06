@@ -628,6 +628,39 @@ mod tests {
         );
     }
 
+    /// The zone handed to the compositor is the thickness alone; the gap
+    /// rides the margin (which the compositor sums in), and the margin
+    /// marks only the sides the bar stands off. A top bar never gets a
+    /// bottom margin, or the gap would be counted twice and leave dead
+    /// space between the bar and the windows.
+    #[test]
+    fn floating_gap_rides_the_margin_never_the_zone() {
+        let cfg = serde_json::from_str::<config::Config>(
+            r#"{"panel":{"gap":10,"thickness":26,"anchor":"top","sections":[{"name":"top","sensors":[]}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(panel_thickness(&cfg), 26);
+        assert_eq!(panel_reserved_strip(&cfg), 36);
+        let sides = |anchor: &str| {
+            let m = panel_margin(&cfg, Some(anchor));
+            (m.top, m.right, m.bottom, m.left)
+        };
+        assert_eq!(sides("top"), (10, 0, 0, 0));
+        assert_eq!(sides("bottom"), (0, 0, 10, 0));
+        // A side bar stands off its side plus both ends, never the far side.
+        assert_eq!(sides("left"), (10, 0, 10, 10));
+        assert_eq!(sides("right"), (10, 10, 10, 0));
+
+        // Docked: no margin at all, and the strip is just the surface.
+        let docked = serde_json::from_str::<config::Config>(
+            r#"{"panel":{"thickness":26,"anchor":"top","sections":[{"name":"top","sensors":[]}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(panel_reserved_strip(&docked), 26);
+        let m = panel_margin(&docked, Some("top"));
+        assert_eq!((m.top, m.right, m.bottom, m.left), (0, 0, 0, 0));
+    }
+
     /// The content inset is a config value now, so the two setup sliders
     /// drive both the view and the icon fit.
     #[test]

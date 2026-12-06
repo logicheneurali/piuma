@@ -516,7 +516,10 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                         panel.first_anchor.as_deref(),
                     );
                     let anchor = panel_anchor_for(&panel.config, panel.first_anchor.as_deref());
-                    let zone = panel_reserved_strip(&panel.config);
+                    // The zone the compositor holds: the surface only (it
+                    // adds the margin to it). A gap change rides the
+                    // margin, never a wider zone.
+                    let zone = panel_thickness(&panel.config) as i32;
                     if size != panel.last_size || anchor != panel.last_anchor {
                         panel.last_size = size;
                         panel.last_anchor = anchor;

@@ -87,9 +87,12 @@ pub(crate) fn calendar_hover_sync(
     // shared edge pushes it, so the pointer tests below must not use
     // the intended rect (it contains the cursor while the surface,
     // e.g. for a top bar, sits a zone lower). The bar edge comes from
-    // the cursor, not the shared state's first-panel anchor.
+    // the cursor, not the shared state's first-panel anchor. The strip
+    // is the surface plus the gap it floats at, which the compositor
+    // sums into the reservation itself.
     let (bar_anchor, _) = crate::tooltip::cursor_bar(panel);
-    let surface = shifted_surface_rect(rect, anchor, bar_anchor, panel.last_exclusive_zone);
+    let strip = crate::panel_reserved_strip(&panel.config);
+    let surface = shifted_surface_rect(rect, anchor, bar_anchor, strip);
     let (id, open) = Message::layershell_open(NewLayerShellSettings {
         size: LayerSize::px(w, h),
         layer: Layer::Overlay,

@@ -226,9 +226,10 @@ pub(crate) struct Panel {
     /// reload to decide whether a runtime `LayoutChange` is needed.
     pub(crate) last_size: LayerSize,
     pub(crate) last_anchor: Anchor,
-    /// Exclusive zone currently applied (equals the panel thickness plus
-    /// the floating gap, the space hyprland subtracts for windows);
-    /// re-sent when it changes.
+    /// Exclusive zone the compositor holds: the panel thickness. The
+    /// floating gap rides the layer margin, which the compositor adds on
+    /// top — so this must never include the gap, or a runtime gap change
+    /// would reserve the gap twice.
     pub(crate) last_exclusive_zone: i32,
     /// Layer margin currently applied (the floating gap on the anchored
     /// edge); re-sent when it changes.
