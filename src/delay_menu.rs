@@ -188,7 +188,7 @@ pub(crate) fn expired(panel: &Panel) -> bool {
 /// Whole minutes from `now` to `at`, rounded up; a past target is 0.
 fn minutes_until(at: SystemTime, now: SystemTime) -> u64 {
     let left = at.duration_since(now).unwrap_or_default();
-    (left.as_secs() + 59) / 60
+    left.as_secs().div_ceil(60)
 }
 
 #[cfg(test)]
