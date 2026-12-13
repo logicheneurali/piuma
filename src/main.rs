@@ -27,6 +27,7 @@ mod corners;
 mod dashboard;
 mod dashboard_view;
 mod dbusmenu;
+mod delay_menu;
 mod effects;
 mod events;
 mod fill_sections;
@@ -226,6 +227,8 @@ pub(crate) enum Message {
     ScreensaverAuthResult(Result<(), String>),
     /// One row of the power menu.
     PowerAction(power_menu::Action),
+    /// One preset of the "shut down in…" picker, in minutes.
+    DelayShutdown(u32),
     /// The theme picked in the theme menu; `None` = custom colours.
     ThemeSelected(Option<String>),
     /// One row of the tweaks menu: flip that block and save it.
@@ -671,6 +674,13 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
             cmds.push(power_menu::sync(panel));
             cmds.push(theme_menu::sync(panel));
             cmds.push(tweaks_menu::sync(panel));
+            cmds.push(delay_menu::sync(panel));
+            // A pending delayed shutdown is due: run it now, the same
+            // call the menu's Shut down row makes.
+            if delay_menu::expired(panel) {
+                delay_menu::cancel(panel);
+                cmds.push(spawn("systemctl", &["poweroff"]));
+            }
             // The derived palette follows the same cadence: extracted
             // off-thread only when the wallpaper file changes, dropped
             // when the option turns off.
@@ -786,6 +796,17 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                 && matches!(e, Event::Mouse(iced::mouse::Event::ButtonPressed { .. }))
             {
                 return tweaks_menu::close(panel);
+            }
+            if delay_menu::is_window(panel, id)
+                && matches!(e, Event::Mouse(iced::mouse::Event::CursorLeft))
+            {
+                return delay_menu::close(panel);
+            }
+            if delay_menu::settled(panel)
+                && BAR_ID.get().copied() == Some(id)
+                && matches!(e, Event::Mouse(iced::mouse::Event::ButtonPressed { .. }))
+            {
+                return delay_menu::close(panel);
             }
             if screensaver::is_window(panel, id) {
                 // The card appears on the first real input: until then
@@ -1892,8 +1913,20 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                 power_menu::Action::Suspend => spawn("systemctl", &["suspend"]),
                 power_menu::Action::Reboot => spawn("systemctl", &["reboot"]),
                 power_menu::Action::Shutdown => spawn("systemctl", &["poweroff"]),
+                power_menu::Action::ShutdownIn => delay_menu::open(panel),
+                power_menu::Action::CancelShutdown => {
+                    delay_menu::cancel(panel);
+                    osd::toast(panel, "Scheduled shutdown cancelled")
+                }
             };
             Command::batch([close, command])
+        }
+        Message::DelayShutdown(minutes) => {
+            let close = delay_menu::close(panel);
+            delay_menu::schedule(panel, minutes);
+            let text =
+                format!("Shutting down in {minutes} min — open the power menu to cancel");
+            Command::batch([close, osd::toast(panel, &text)])
         }
         Message::ScreensaverSubmit => {
             if !panel.screensaver_on || panel.screensaver_pending {

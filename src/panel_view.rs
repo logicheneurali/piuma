@@ -25,7 +25,7 @@ use crate::text_util::{panel_font, value_font};
 use crate::tooltip::tooltip_window_view;
 use crate::wallpaper_ui::wallpaper_view;
 use crate::{
-    bar_line_height, config, dashboard_view, effects, icons, osd,
+    bar_line_height, config, dashboard_view, delay_menu, effects, icons, osd,
     floating_radius, panel_anchor_for, panel_gap, panel_thickness, popup_anim, power_menu,
     screensaver, styled_box,
     sensors, taskbar_menu_view, text_width, theme_menu, tray, tray_menu_view, tweaks_menu, video_dim,
@@ -127,6 +127,9 @@ fn side_window_view<'a>(
     }
     if power_menu::is_window(panel, window) {
         return Some(power_menu::view(panel));
+    }
+    if delay_menu::is_window(panel, window) {
+        return Some(delay_menu::view(panel));
     }
     if theme_menu::is_window(panel, window) {
         return Some(theme_menu::view(panel));

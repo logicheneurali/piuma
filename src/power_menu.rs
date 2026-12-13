@@ -1,7 +1,8 @@
 //! The power menu: lock/logout/suspend/reboot/shutdown, opened by the
 //! `power` sensor's click. One small centered surface in the notification
 //! popup's style, dismissed on leaving it or after a choice; every action
-//! is a single spawn.
+//! is a single spawn. The last row opens the "shut down in…" picker
+//! (`delay_menu`), and a pending delayed shutdown adds a cancel row first.
 
 use iced::widget::{button, container, text, Column};
 use iced::{Color, Element, Length};
@@ -21,6 +22,10 @@ pub(crate) enum Action {
     Suspend,
     Reboot,
     Shutdown,
+    /// Open the "shut down in…" picker (`delay_menu`).
+    ShutdownIn,
+    /// Drop the pending delayed shutdown.
+    CancelShutdown,
 }
 
 const ROWS: [(Action, &str); 5] = [
@@ -31,6 +36,21 @@ const ROWS: [(Action, &str); 5] = [
     (Action::Shutdown, "Shut down"),
 ];
 
+/// The rows for the menu's current state: the fixed actions, the delay
+/// picker last, and — while one is pending — its cancel row first.
+pub(crate) fn rows(pending_minutes: Option<u64>) -> Vec<(Action, String)> {
+    let mut rows = Vec::with_capacity(ROWS.len() + 2);
+    if let Some(left) = pending_minutes {
+        rows.push((
+            Action::CancelShutdown,
+            format!("Cancel shutdown ({left} min)"),
+        ));
+    }
+    rows.extend(ROWS.iter().map(|(action, label)| (*action, (*label).to_string())));
+    rows.push((Action::ShutdownIn, "Shut down in…".to_string()));
+    rows
+}
+
 /// Vertical gap between two rows: tight, the menu is one block.
 const GAP: u32 = 2;
 
@@ -40,17 +60,17 @@ const LINGER: std::time::Duration = std::time::Duration::from_secs(8);
 
 /// The surface height: the rows plus the card padding and the gaps, so
 /// the last row never touches the border.
-fn menu_height(font_size: u32, padding: u32) -> u32 {
-    let rows = ROWS.len() as u32;
-    2 * padding + rows * menu_row_h(font_size) + (rows - 1) * GAP
+fn menu_height(font_size: u32, padding: u32, rows: usize) -> u32 {
+    let rows = rows as u32;
+    2 * padding + rows * menu_row_h(font_size) + rows.saturating_sub(1) * GAP
 }
 
 /// The surface width: the longest label plus the card padding and a
 /// little breathing room — a compact menu, not the notification popup's
 /// text width.
-fn menu_width(panel: &Panel, style: &crate::PopupStyle, padding: u32) -> u32 {
+fn menu_width(panel: &Panel, style: &crate::PopupStyle, padding: u32, rows: &[(Action, String)]) -> u32 {
     let font = panel_font(&panel.config);
-    let labels: Vec<String> = ROWS.iter().map(|(_, label)| label.to_string()).collect();
+    let labels: Vec<String> = rows.iter().map(|(_, label)| label.clone()).collect();
     let text = u32::from(text_width::widest(&font, style.font_size, &labels));
     (text + 2 * padding + 24).clamp(140, 320)
 }
@@ -64,9 +84,10 @@ pub(crate) fn open(panel: &mut Panel) -> Command<Message> {
     // A minimum card inset: the notification padding (often 4 px) is
     // too tight for a menu whose rows hover.
     let padding = st.padding.max(10);
-    let height = menu_height(st.font_size, padding);
+    let rows = rows(crate::delay_menu::left_minutes(panel));
+    let height = menu_height(st.font_size, padding, rows.len());
     let (id, open) = Message::layershell_open(NewLayerShellSettings {
-        size: LayerSize::px(menu_width(panel, &st, padding), height),
+        size: LayerSize::px(menu_width(panel, &st, padding, &rows), height),
         layer: Layer::Overlay,
         // Opposite anchors with a fixed size centre the surface.
         anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
@@ -123,7 +144,7 @@ pub(crate) fn view(panel: &Panel) -> Element<'_, Message> {
     let font = panel_font(&panel.config);
     let row_h = menu_row_h(st.font_size) as f32;
     let mut list = Column::new().spacing(GAP).width(Length::Fill);
-    for (action, label) in ROWS {
+    for (action, label) in rows(crate::delay_menu::left_minutes(panel)) {
         list = list.push(
             button(
                 text(label)
@@ -172,4 +193,25 @@ pub(crate) fn view(panel: &Panel) -> Element<'_, Message> {
             ..container::Style::default()
         })
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_delay_row_closes_the_list() {
+        let rows = rows(None);
+        assert_eq!(rows.len(), 6);
+        assert_eq!(rows[4].0, Action::Shutdown);
+        assert_eq!(rows[5].0, Action::ShutdownIn);
+    }
+
+    #[test]
+    fn a_pending_shutdown_gets_the_cancel_row_first() {
+        let rows = rows(Some(12));
+        assert_eq!(rows.len(), 7);
+        assert_eq!(rows[0].0, Action::CancelShutdown);
+        assert_eq!(rows[0].1, "Cancel shutdown (12 min)");
+    }
 }

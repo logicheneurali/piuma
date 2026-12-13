@@ -306,6 +306,8 @@ pub(crate) fn run() -> Result<(), iced_exwlshell::Error> {
                         power_menu: None,
                         theme_menu: None,
                         tweaks_menu: None,
+                        delay_menu: None,
+                        shutdown_at: None,
                         dashboard: None,
                         dash_probe: None,
                         dash_profile: None,

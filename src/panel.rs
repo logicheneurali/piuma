@@ -381,6 +381,10 @@ pub(crate) struct Panel {
     /// The open tweaks menu (one toggle per `panel.tweaks` block) and its
     /// auto-close deadline.
     pub(crate) tweaks_menu: Option<(iced::window::Id, Instant)>,
+    /// The open "shut down in…" picker surface and its auto-close deadline.
+    pub(crate) delay_menu: Option<(iced::window::Id, Instant)>,
+    /// When the pending delayed shutdown is due (wall clock), `None` = none.
+    pub(crate) shutdown_at: Option<SystemTime>,
     /// The open dashboard overlay, `None` while closed.
     pub(crate) dashboard: Option<dashboard::Dashboard>,
     /// The dashboard's snapshot, read only while the card is open.
