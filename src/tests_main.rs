@@ -4,7 +4,7 @@ use crate::{
     bar_line_height, config, cursor_in_rect, hover_is_fresh, icons_theme, palette,
     popup_card_h, popup_style, PopupStyle,
 };
-use crate::app::setup_binary_path;
+use crate::app::{setup_binary_path, setup_command};
 use crate::hover::{HoverGate, HOVER_MOTION_GRACE};
 use crate::output::{focused_output_in, monitor_names_json, screen_size_in, start_mode_for};
 use iced_exwlshell::settings::StartMode;
@@ -71,6 +71,29 @@ fn setup_binary_is_the_sibling_of_the_bar() {
     assert_eq!(
         setup_binary_path(std::path::Path::new("target/release/piuma")),
         std::path::PathBuf::from("target/release/piuma-setup")
+    );
+}
+
+/// The editor is launched in low-power mode: wgpu's default preference
+/// would try the discrete GPU first, and when another workload has
+/// filled its VRAM the editor failed to start while the integrated one
+/// was idle.
+#[test]
+fn setup_prefers_the_low_power_adapter() {
+    let command = setup_command(std::path::Path::new("/opt/piuma/bin/piuma"));
+    let envs: Vec<(String, String)> = command
+        .get_envs()
+        .filter_map(|(key, value)| {
+            Some((
+                key.to_string_lossy().into_owned(),
+                value?.to_string_lossy().into_owned(),
+            ))
+        })
+        .collect();
+    assert!(
+        envs.iter()
+            .any(|(key, value)| key == "WGPU_POWER_PREF" && value == "low"),
+        "the low-power adapter is not selected: {envs:?}"
     );
 }
 

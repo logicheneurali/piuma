@@ -39,14 +39,25 @@ pub(crate) fn setup_binary_path(exe: &std::path::Path) -> PathBuf {
     exe.with_file_name("piuma-setup")
 }
 
+/// The command that starts the editor: its sibling binary, preferring
+/// the low-power GPU.
+pub(crate) fn setup_command(exe: &std::path::Path) -> std::process::Command {
+    // wgpu picks the high-performance adapter by default; the editor
+    // does not need it, and when another workload has filled that GPU's
+    // VRAM the editor died on `GraphicsAdapterNotFound` while the
+    // integrated one sat idle.
+    let mut command = std::process::Command::new(setup_binary_path(exe));
+    command.env("WGPU_POWER_PREF", "low");
+    command
+}
+
 /// Starts the editor detached; a missing binary stays a log line (no
 /// popup on the bar).
 pub(crate) fn open_setup() {
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
-    let path = setup_binary_path(&exe);
-    crate::process::reaping(std::process::Command::new(&path));
+    crate::process::reaping(setup_command(&exe));
 }
 
 // ── positioning helpers ─────────────────────────────────────────────
