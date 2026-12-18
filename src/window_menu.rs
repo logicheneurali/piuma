@@ -30,6 +30,10 @@ use crate::{icons, Message, Panel};
 /// Space between two buttons inside the pill: the bar's own spacing
 /// between sensor boxes.
 const GAP: f32 = crate::SENSOR_SPACING;
+/// Minimum space between an icon and the pill's border. The row's box is
+/// the sensor height, so an icon sized to fill it would touch the border:
+/// the glyph is capped to leave this much on either side.
+const INSET: u32 = 2;
 /// Distance between the window edge and the menu.
 const MARGIN: i32 = 4;
 /// Glide time of a focus change: fast enough to feel like a move.
@@ -166,17 +170,20 @@ pub(crate) fn menu_size(icon: u32, row_h: u32, padding: u16) -> (u32, u32) {
 /// The icon edge and pill height the bar's own sensor rows use: the
 /// icon is capped by the row's inner box (`thickness` minus both section
 /// paddings, no stacked title), which is also the pill's height, so the
-/// menu matches a sensor pill of the same section.
+/// menu matches a sensor pill of the same section. The glyph is capped
+/// one `INSET` short of the box on each side so it never touches the
+/// border.
 fn metrics(config: &config::Config) -> (u32, u32) {
     let vertical = crate::geometry::panel_vertical(config, None);
-    let row_h = icons::row_icon_target(
+    let row_h = u32::from(icons::row_icon_target(
         crate::panel_thickness(config),
         u32::from(config.panel.section_content_pad(vertical)),
         0,
         0,
-    );
-    let icon = icons::icon_edge(config.panel.icon_size, row_h);
-    (u32::from(icon), u32::from(row_h))
+    ));
+    let icon = u32::from(icons::icon_edge(config.panel.icon_size, row_h as u16));
+    let glyph = icon.min(row_h.saturating_sub(2 * INSET).max(1));
+    (glyph, row_h)
 }
 
 /// The resolved look of the default sensor: the menu borrows it whole.
@@ -940,7 +947,8 @@ mod tests {
     }
 
     /// The menu borrows the bar's own sensor geometry: the row's inner
-    /// box for its height and the icon edge the bar draws at. A smaller
+    /// box for its height and the icon edge the bar draws at, capped so
+    /// the glyph keeps at least `INSET` px from the border. A smaller
     /// `panel.icon_size` shrinks the glyphs but not the box, like in the
     /// bar.
     #[test]
@@ -949,12 +957,21 @@ mod tests {
             r#"{"panel":{"thickness":26,"icon_size":24,"section_defaults":{"content_padding":4},"sections":[]}}"#,
         )
         .unwrap();
-        assert_eq!(metrics(&cfg), (18, 18), "26 - 2*4, icon capped at the row");
+        assert_eq!(
+            metrics(&cfg),
+            (18 - 2 * INSET, 18),
+            "26 - 2*4 box, glyph inset from its border"
+        );
+        let cfg: config::Config = serde_json::from_str(
+            r#"{"panel":{"thickness":26,"icon_size":16,"section_defaults":{"content_padding":4},"sections":[]}}"#,
+        )
+        .unwrap();
+        assert_eq!(metrics(&cfg), (18 - 2 * INSET, 18), "16 would leave only 1 px");
         let cfg: config::Config = serde_json::from_str(
             r#"{"panel":{"thickness":26,"icon_size":12,"section_defaults":{"content_padding":4},"sections":[]}}"#,
         )
         .unwrap();
-        assert_eq!(metrics(&cfg), (12, 18));
+        assert_eq!(metrics(&cfg), (12, 18), "an explicit smaller icon stays");
     }
 
     #[test]
