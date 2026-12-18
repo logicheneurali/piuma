@@ -8,7 +8,7 @@
 
 use std::time::{Duration, Instant};
 
-use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path};
+use iced::widget::canvas::{self, Canvas, Frame, Geometry};
 use iced::widget::button::{Status as ButtonStatus, Style as ButtonStyle};
 use iced::widget::{button, container, text, Column, Stack};
 use iced::{Alignment, Color, Element, Length, Point, Size};
@@ -280,9 +280,8 @@ pub(crate) fn advance(panel: &mut Panel) {
 
 // ── view ────────────────────────────────────────────────────────────
 
-/// The overlay: one rounded rectangle per cell, drawn on a canvas so
-/// the radius is real screen pixels (4 px) instead of an upscaled
-/// 25×35 texture — the grid stays crisp and the corners are rounded.
+/// The overlay: one box per cell, scaled by its brightness and centred
+/// in the cell — it fills the whole cell at the ramp's brightest tone.
 /// Every lock surface shows the password card once the user asks to
 /// unlock, so the focused output always has the field.
 pub(crate) fn view(panel: &Panel, _window: iced::window::Id) -> Element<'_, Message> {
@@ -447,8 +446,21 @@ fn prompt_card(panel: &Panel) -> Element<'_, Message> {
         .into()
 }
 
-/// Corner radius of every cell, in screen pixels.
-const RADIUS: f32 = 4.0;
+/// The brightest luma the ramp reaches: a cell showing it fills its
+/// whole grid cell, every dimmer tone scales down proportionally.
+fn ramp_max_luma(ramp: &[Color; 3]) -> f32 {
+    ramp.iter().map(|color| luma(*color)).fold(0.0, f32::max)
+}
+
+/// Fraction of its grid cell one box occupies: 1 at the ramp's brightest
+/// tone, `luma / max` below it. An all-black ramp still covers the cell
+/// (every tone is at its maximum).
+fn box_scale(color: Color, max_luma: f32) -> f32 {
+    if max_luma <= 0.0 {
+        return 1.0;
+    }
+    (luma(color) / max_luma).clamp(0.0, 1.0)
+}
 
 struct Grid<'a> {
     phases: &'a [f32],
@@ -467,32 +479,25 @@ impl canvas::Program<Message> for Grid<'_> {
         _cursor: iced::mouse::Cursor,
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
-        // The palette's base tone fills the 4 px notches the rounded
-        // corners leave between the cells.
+        // The palette's base tone fills the gaps the scaled boxes leave.
         frame.fill_rectangle(bounds.position(), bounds.size(), self.ramp[0]);
         let cell = Size::new(
             bounds.width / COLS as f32,
             bounds.height / ROWS as f32,
         );
-        let radius = iced::border::Radius {
-            top_left: RADIUS,
-            top_right: RADIUS,
-            bottom_right: RADIUS,
-            bottom_left: RADIUS,
-        };
+        let max_luma = ramp_max_luma(&self.ramp);
         for row in 0..ROWS as usize {
             for col in 0..COLS as usize {
                 let i = row * COLS as usize + col;
                 let phase = self.phases.get(i).copied().unwrap_or(0.0);
                 let color = ramp_at(phase, &self.ramp);
+                let scale = box_scale(color, max_luma);
+                let size = Size::new(cell.width * scale, cell.height * scale);
                 let top_left = Point::new(
-                    bounds.x + col as f32 * cell.width,
-                    bounds.y + row as f32 * cell.height,
+                    bounds.x + col as f32 * cell.width + (cell.width - size.width) / 2.0,
+                    bounds.y + row as f32 * cell.height + (cell.height - size.height) / 2.0,
                 );
-                frame.fill(
-                    &Path::rounded_rectangle(top_left, cell, radius),
-                    color,
-                );
+                frame.fill_rectangle(top_left, size, color);
             }
         }
         vec![frame.into_geometry()]
@@ -600,6 +605,24 @@ mod tests {
             Color::from_rgb(0.2, 0.3, 0.4),
             Color::from_rgb(0.8, 0.5, 0.2),
         ]
+    }
+
+    /// A box fills its cell only at the ramp's brightest tone; dimmer
+    /// tones shrink it proportionally to their luma.
+    #[test]
+    fn box_scale_follows_the_luma_up_to_the_ramp_max() {
+        let ramp = ramp3();
+        let max = ramp_max_luma(&ramp);
+        let brightest = ramp
+            .iter()
+            .copied()
+            .max_by(|a, b| luma(*a).total_cmp(&luma(*b)))
+            .expect("three tones");
+        assert!((box_scale(brightest, max) - 1.0).abs() < 1e-4);
+        let dim = ramp[0];
+        assert!((box_scale(dim, max) - luma(dim) / max).abs() < 1e-4);
+        assert!(box_scale(dim, max) < 1.0, "a dim box never fills its cell");
+        assert_eq!(box_scale(dim, 0.0), 1.0, "an all-black ramp keeps its boxes");
     }
 
     /// The pace follows the cell's brightness: white takes 3 s, black
