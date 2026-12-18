@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use iced::widget::{container, image, svg, text, MouseArea, Row};
-use iced::{Alignment, Background, Border, Color, Element, Length, Padding, Task};
+use iced::{Alignment, Background, Border, Color, Element, Length, Task};
 use iced_exwlshell::reexport::{
     Anchor, KeyboardInteractivity, Layer, Margin, NewLayerShellSettings, OutputOption,
 };
@@ -27,10 +27,9 @@ use crate::windows;
 use crate::{icons, Message, Panel};
 
 
-/// Icon edge in px: the size the bar's own rows render at.
-const ICON: u32 = 16;
-/// Space between two buttons inside the pill.
-const GAP: u32 = 4;
+/// Space between two buttons inside the pill: the bar's own spacing
+/// between sensor boxes.
+const GAP: f32 = crate::SENSOR_SPACING;
 /// Distance between the window edge and the menu.
 const MARGIN: i32 = 4;
 /// Glide time of a focus change: fast enough to feel like a move.
@@ -154,12 +153,30 @@ impl WindowMenu {
     }
 }
 
-/// The pill's size in px: three icon buttons in a row.
-pub(crate) fn menu_size(padding: u16) -> (u32, u32) {
+/// The pill's size in px: `icon`-wide buttons in a `row_h`-tall box, with
+/// `padding` on the two ends only (the bar's sensor box keeps its height
+/// from the row, not from padding).
+pub(crate) fn menu_size(icon: u32, row_h: u32, padding: u16) -> (u32, u32) {
     (
-        3 * ICON + 2 * GAP + 2 * u32::from(padding),
-        ICON + 2 * u32::from(padding),
+        3 * icon + 2 * (GAP as u32) + 2 * u32::from(padding),
+        row_h,
     )
+}
+
+/// The icon edge and pill height the bar's own sensor rows use: the
+/// icon is capped by the row's inner box (`thickness` minus both section
+/// paddings, no stacked title), which is also the pill's height, so the
+/// menu matches a sensor pill of the same section.
+fn metrics(config: &config::Config) -> (u32, u32) {
+    let vertical = crate::geometry::panel_vertical(config, None);
+    let row_h = icons::row_icon_target(
+        crate::panel_thickness(config),
+        u32::from(config.panel.section_content_pad(vertical)),
+        0,
+        0,
+    );
+    let icon = icons::icon_edge(config.panel.icon_size, row_h);
+    (u32::from(icon), u32::from(row_h))
 }
 
 /// The resolved look of the default sensor: the menu borrows it whole.
@@ -434,7 +451,8 @@ pub(crate) fn apply(panel: &mut Panel, target: Option<Target>) -> Task<Message> 
             None => Task::none(),
         };
     };
-    let size = menu_size(style(&panel.config, panel.palette.as_ref()).padding);
+    let (icon, row_h) = metrics(&panel.config);
+    let size = menu_size(icon, row_h, style(&panel.config, panel.palette.as_ref()).padding);
     // A hidden fullscreen window has no border to attach to.
     if target.fullscreen {
         return match panel.window_menu.take() {
@@ -580,6 +598,7 @@ pub(crate) fn run(action: Action, address: &str, floating: bool, pinned: bool) {
 /// The menu row: three icon buttons in the sensor's own box.
 pub(crate) fn view<'a>(panel: &'a Panel, menu: &'a WindowMenu) -> Element<'a, Message> {
     let st = style(&panel.config, panel.palette.as_ref());
+    let (icon, _row_h) = metrics(&panel.config);
     // The idle fade dims the whole pill, icons included.
     let alpha = menu.alpha();
     let faded = |color: Color| Color {
@@ -593,15 +612,15 @@ pub(crate) fn view<'a>(panel: &'a Panel, menu: &'a WindowMenu) -> Element<'a, Me
         .icon_theme
         .as_deref()
         .unwrap_or_else(|| icons::icon_theme());
-    let radius = (st.border_radius as f32).min(ICON as f32 / 2.0);
+    let radius = (st.border_radius as f32).min(icon as f32 / 2.0);
     let hover_bg = faded(st.bg_hover);
-    let mut row = Row::new().spacing(GAP as f32).align_y(Alignment::Center);
+    let mut row = Row::new().spacing(GAP).align_y(Alignment::Center);
     for action in Action::ALL {
         // `center_*` also sets the axis to Fill, which a shrink row would
         // measure as zero: align instead, the box keeps its fixed edge.
-        let cell = container(icon_widget(theme, action, pinned, faded(st.text), alpha))
-            .width(Length::Fixed(ICON as f32))
-            .height(Length::Fixed(ICON as f32))
+        let cell = container(icon_widget(theme, action, pinned, faded(st.text), alpha, icon as u16))
+            .width(Length::Fixed(icon as f32))
+            .height(Length::Fixed(icon as f32))
             .align_x(Alignment::Center)
             .align_y(Alignment::Center)
             .style(move |_theme| container::Style {
@@ -632,7 +651,14 @@ pub(crate) fn view<'a>(panel: &'a Panel, menu: &'a WindowMenu) -> Element<'a, Me
         &st.border_type,
         [false; 4],
         0.0,
-        Padding::from(st.padding as f32),
+        // Padding on the two ends only: the sensor boxes take their height
+        // from the row, never from padding.
+        iced::Padding {
+            left: st.padding as f32,
+            right: st.padding as f32,
+            top: 0.0,
+            bottom: 0.0,
+        },
         // The surface is exactly this size: fill it (a shrink box would
         // leave the pill smaller than the surface it was created for).
         Length::Fixed(menu.size.0 as f32),
@@ -671,23 +697,24 @@ fn icon_widget(
     pinned: bool,
     color: Color,
     opacity: f32,
+    icon: u16,
 ) -> Element<'static, Message> {
-    match icons::resolve(theme, action.icon(pinned), ICON as u16) {
+    match icons::resolve(theme, action.icon(pinned), icon) {
         Some(path) if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) => {
             svg(svg::Handle::from_path(path))
-                .width(Length::Fixed(ICON as f32))
-                .height(Length::Fixed(ICON as f32))
+                .width(Length::Fixed(f32::from(icon)))
+                .height(Length::Fixed(f32::from(icon)))
                 .opacity(opacity)
                 .style(move |_theme, _status| svg::Style { color: Some(color) })
                 .into()
         }
         Some(path) => image(image::Handle::from_path(path))
-            .width(Length::Fixed(ICON as f32))
-            .height(Length::Fixed(ICON as f32))
+            .width(Length::Fixed(f32::from(icon)))
+            .height(Length::Fixed(f32::from(icon)))
             .opacity(opacity)
             .into(),
         None => text(action.letter())
-            .size(ICON as f32)
+            .size(f32::from(icon))
             .color(color)
             .into(),
     }
@@ -902,9 +929,32 @@ mod tests {
 
     #[test]
     fn menu_size_adds_the_padding_around_three_icons() {
-        assert_eq!(menu_size(0), (3 * ICON + 2 * GAP, ICON));
-        let (w, h) = menu_size(3);
-        assert_eq!((w, h), (3 * ICON + 2 * GAP + 6, ICON + 6));
+        let gap = GAP as u32;
+        assert_eq!(menu_size(16, 16, 0), (3 * 16 + 2 * gap, 16));
+        let (w, h) = menu_size(16, 18, 3);
+        assert_eq!(
+            (w, h),
+            (3 * 16 + 2 * gap + 6, 18),
+            "the padding is horizontal only; the height is the row's box"
+        );
+    }
+
+    /// The menu borrows the bar's own sensor geometry: the row's inner
+    /// box for its height and the icon edge the bar draws at. A smaller
+    /// `panel.icon_size` shrinks the glyphs but not the box, like in the
+    /// bar.
+    #[test]
+    fn menu_metrics_follow_the_bar_sensor_box() {
+        let cfg: config::Config = serde_json::from_str(
+            r#"{"panel":{"thickness":26,"icon_size":24,"section_defaults":{"content_padding":4},"sections":[]}}"#,
+        )
+        .unwrap();
+        assert_eq!(metrics(&cfg), (18, 18), "26 - 2*4, icon capped at the row");
+        let cfg: config::Config = serde_json::from_str(
+            r#"{"panel":{"thickness":26,"icon_size":12,"section_defaults":{"content_padding":4},"sections":[]}}"#,
+        )
+        .unwrap();
+        assert_eq!(metrics(&cfg), (12, 18));
     }
 
     #[test]
