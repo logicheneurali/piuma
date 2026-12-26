@@ -3157,7 +3157,7 @@ dependencies = [
 
 [[package]]
 name = "piuma"
-version = "0.2.10"
+version = "0.2.11"
 dependencies = [
  "cosmic-text",
  "freedesktop-icons",
