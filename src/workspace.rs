@@ -57,12 +57,22 @@ pub fn buttons(snap: Option<&crate::hypr::Snapshot>) -> Vec<WorkspaceButton> {
         .collect()
 }
 
-/// Focus a workspace through hyprland 0.56's Lua dispatch — the
-/// classic `hyprctl dispatch <name> <arg>` form no longer parses (the
-/// CLI builds a Lua snippet; their own keybinds use `hl.dsp.focus`).
-/// Runs in the background like every sensor action; the name is quoted
-/// so an odd workspace name cannot break the snippet.
+/// Focus a workspace through the compositor: Niri's IPC `FocusWorkspace`
+/// (index for numeric names, name otherwise) or Hyprland 0.56's Lua
+/// dispatch — the classic `hyprctl dispatch <name> <arg>` form no longer
+/// parses (the CLI builds a Lua snippet; their own keybinds use
+/// `hl.dsp.focus`). Runs in the background like every sensor action; the
+/// name is quoted so an odd workspace name cannot break the snippet.
 pub fn focus(name: &str) {
+    if crate::compositor::detect() == crate::compositor::Compositor::Niri {
+        let name = name.to_string();
+        std::thread::spawn(move || {
+            if !crate::niri::focus_workspace(&name) {
+                eprintln!("[piuma] niri: focus workspace failed");
+            }
+        });
+        return;
+    }
     let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");
     let dispatch = format!("hl.dsp.focus({{ workspace = \"{escaped}\" }})");
     std::thread::spawn(move || {
@@ -111,14 +121,12 @@ pub fn row<'a>(
                 (Some(style.bg_color), style.text_color)
             };
             let label = crate::styled_box(
-                text(&ws.name)
-                    .color(fg)
-                    .size(font_size)
-                    .font(font)
-                    .line_height(iced::widget::text::LineHeight::Absolute(
-                        crate::bar_line_height(font_size).into(),
-                    ))
-                    .into(),
+                crate::text_util::bar_text(
+                    text(&ws.name).color(fg).size(font_size).font(font),
+                    font,
+                    font_size,
+                    crate::bar_line_height(font_size),
+                ),
                 bg,
                 style.border_color,
                 style.border_width,

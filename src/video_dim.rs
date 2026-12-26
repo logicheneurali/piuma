@@ -40,6 +40,9 @@ pub(crate) struct Found {
 /// The worker pass (`smol::unblock`): is a video playing, and where is
 /// its window? `None` = nothing to dim.
 pub(crate) fn lookup() -> Option<Found> {
+    if !crate::compositor::supports(crate::compositor::Feature::VideoDim) {
+        return None;
+    }
     let target = playback::video_target()?;
     let clients = crate::hypr::fresh_clients()?;
     let row = windows::find_player(&clients, target.pid, &target.names)?;
@@ -80,6 +83,14 @@ pub(crate) fn close(panel: &mut Panel) -> Command<Message> {
 /// second) and the outputs that joined or left since.
 pub(crate) fn sync(panel: &mut Panel) -> Command<Message> {
     let mut cmds: Vec<Command<Message>> = Vec::new();
+    if !crate::compositor::supports(crate::compositor::Feature::VideoDim) {
+        if panel.video_dim_on {
+            cmds.push(close(panel));
+        }
+        panel.video_dim_wait = false;
+        panel.video_dim_retry = None;
+        return Command::batch(cmds);
+    }
     if panel.config.video_dim().is_none() {
         if panel.video_dim_on {
             cmds.push(close(panel));

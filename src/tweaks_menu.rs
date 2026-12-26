@@ -29,15 +29,15 @@ fn label(tweak: tweaks::Tweak, on: bool) -> String {
 }
 
 fn menu_height(font_size: u32, padding: u32) -> u32 {
-    let rows = tweaks::Tweak::ALL.len() as u32;
-    2 * padding + rows * menu_row_h(font_size) + (rows - 1) * GAP
+    let rows = tweaks::available().len() as u32;
+    2 * padding + rows * menu_row_h(font_size) + rows.saturating_sub(1) * GAP
 }
 
 fn menu_width(panel: &Panel, style: &crate::PopupStyle, padding: u32) -> u32 {
     let font = panel_font(&panel.config);
     // Measured on the widest state the check mark gives, so a toggle
     // never re-sizes the surface under the pointer.
-    let labels: Vec<String> = tweaks::Tweak::ALL
+    let labels: Vec<String> = tweaks::available()
         .iter()
         .map(|tweak| label(*tweak, true))
         .collect();
@@ -107,7 +107,7 @@ pub(crate) fn view(panel: &Panel) -> Element<'_, Message> {
     let font = panel_font(&panel.config);
     let row_h = menu_row_h(st.font_size) as f32;
     let mut list = Column::new().spacing(GAP).width(Length::Fill);
-    for tweak in tweaks::Tweak::ALL {
+    for tweak in tweaks::available() {
         let on = tweaks::enabled(&panel.config.panel, tweak);
         list = list.push(
             button(

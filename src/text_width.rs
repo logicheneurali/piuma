@@ -250,16 +250,94 @@ fn with_system<T>(font: &Font, f: impl FnOnce(&mut cosmic_text::FontSystem) -> T
 /// The attributes iced shapes the configured font with.
 fn attrs(font: &Font) -> cosmic_text::Attrs<'_> {
     cosmic_text::Attrs {
-        family: match font.family {
-            Family::Name(name) => cosmic_text::Family::Name(name),
-            Family::SansSerif => cosmic_text::Family::SansSerif,
-            Family::Serif => cosmic_text::Family::Serif,
-            Family::Cursive => cosmic_text::Family::Cursive,
-            Family::Fantasy => cosmic_text::Family::Fantasy,
-            Family::Monospace => cosmic_text::Family::Monospace,
-        },
+        family: cosmic_family(font),
         weight: to_cosmic_weight(font.weight),
         ..cosmic_text::Attrs::new()
+    }
+}
+
+fn cosmic_family(font: &Font) -> cosmic_text::Family<'_> {
+    match &font.family {
+        Family::Name(name) => cosmic_text::Family::Name(name),
+        Family::SansSerif => cosmic_text::Family::SansSerif,
+        Family::Serif => cosmic_text::Family::Serif,
+        Family::Cursive => cosmic_text::Family::Cursive,
+        Family::Fantasy => cosmic_text::Family::Fantasy,
+        Family::Monospace => cosmic_text::Family::Monospace,
+    }
+}
+
+/// Vertical metrics of a font at a given size (px): where cosmic-text
+/// puts the baseline in its line box (`baseline_offset` from the box
+/// centre), and half the cap height (the ink centre above the baseline).
+/// Different ascender/descender asymmetries otherwise leave some fonts
+/// reading high or low in the same sensor box.
+pub(crate) struct VerticalMetrics {
+    pub baseline_offset: f32,
+    pub cap_half: f32,
+}
+
+/// Pure fonts-units formula, pinned by tests: `baseline` is
+/// `(ascent - descent_positive) / 2` from the line-box centre (descent in
+/// font tables is negative), `cap_half` is half the cap height.
+fn vertical_em(cap_height: f32, ascent: f32, descent: f32, units_per_em: f32) -> (f32, f32) {
+    if units_per_em <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let upem = 2.0 * units_per_em;
+    ((ascent + descent) / upem, cap_height / upem)
+}
+
+/// The em metrics for `font`, measured once per family/weight; a missing
+/// `cap_height` falls back to the usual 0.7 em cap height.
+fn vertical_em_for(font: &Font) -> (f32, f32) {
+    static METRICS: OnceLock<Mutex<HashMap<String, (f32, f32)>>> = OnceLock::new();
+    let key = format!("{:?}|{:?}", font.family, font.weight);
+    let cache = || METRICS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(value) = cache()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+        .copied()
+    {
+        return value;
+    }
+    let value = with_system(font, |font_system| {
+        let families = [cosmic_family(font)];
+        let weight = to_cosmic_weight(font.weight);
+        let query = cosmic_text::fontdb::Query {
+            families: &families,
+            weight,
+            stretch: cosmic_text::fontdb::Stretch::Normal,
+            style: cosmic_text::fontdb::Style::Normal,
+        };
+        let Some(id) = font_system.db_mut().query(&query) else {
+            return (0.0, 0.0);
+        };
+        let Some(face) = font_system.get_font(id, weight) else {
+            return (0.0, 0.0);
+        };
+        let metrics = face.metrics();
+        let upem = metrics.units_per_em as f32;
+        if upem <= 0.0 {
+            return (0.0, 0.0);
+        }
+        let cap = metrics.cap_height.unwrap_or(0.7 * upem);
+        vertical_em(cap, metrics.ascent, metrics.descent, upem)
+    });
+    cache()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(key, value);
+    value
+}
+
+pub(crate) fn vertical_metrics(font: &Font, font_size: u32) -> VerticalMetrics {
+    let (baseline, cap_half) = vertical_em_for(font);
+    let size = font_size as f32;
+    VerticalMetrics {
+        baseline_offset: baseline * size,
+        cap_half: cap_half * size,
     }
 }
 
@@ -420,5 +498,22 @@ mod tests {
         let font = Font::with_name("Noto Sans");
         let fitted = fit(&font, 12, &[("Something".to_string(), 0)]);
         assert_eq!(fitted, vec![String::new()]);
+    }
+
+    /// The vertical metrics follow the font tables: Noto Sans's deep
+    /// descender leaves its baseline low enough to look centred, while
+    /// Nimbus Sans's symmetric ascender/descender puts the baseline too
+    /// high relative to the cap-height centre.
+    #[test]
+    fn vertical_metrics_follow_the_font_tables() {
+        // Noto Sans Bold: cap 714, ascent 1069, descent -293, upem 1000.
+        let (baseline, cap_half) = vertical_em(714.0, 1069.0, -293.0, 1000.0);
+        assert!((baseline - 0.388).abs() < 0.001, "{baseline}");
+        assert!((cap_half - 0.357).abs() < 0.001, "{cap_half}");
+        // Nimbus Sans Bold: cap 718, ascent 729, descent -271, upem 1000.
+        let (baseline, cap_half) = vertical_em(718.0, 729.0, -271.0, 1000.0);
+        assert!((baseline - 0.229).abs() < 0.001, "{baseline}");
+        assert!((cap_half - 0.359).abs() < 0.001, "{cap_half}");
+        assert_eq!(vertical_em(700.0, 800.0, -200.0, 0.0), (0.0, 0.0));
     }
 }

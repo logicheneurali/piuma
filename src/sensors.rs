@@ -1153,6 +1153,13 @@ fn invalidate_probe<T>(slot: &'static ProbeSlot<T>) {
     }
 }
 
+/// Drop the cached Wi-Fi/network readings after a connection change so
+/// the next sensor pass shows the new SSID and signal at once.
+pub(crate) fn invalidate_wifi() {
+    invalidate_probe(&WIFI_PROBE);
+    invalidate_probe(&NET_INFO_PROBE);
+}
+
 /// Cut `text` to `max` chars (multibyte-safe) with a trailing ellipsis.
 /// The active NetworkManager connection: VPN, then Wi-Fi (its SSID),
 /// then wired, then anything else; `offline` when nothing is up.
@@ -1528,6 +1535,9 @@ fn keymap_code(name: &str) -> String {
 /// `IT NUM`, both when active (plain words: the layout font is the
 /// user's, and the arrow glyphs are not guaranteed to exist).
 pub fn keyboard_info() -> String {
+    if !crate::compositor::supports(crate::compositor::Feature::Keyboard) {
+        return String::new();
+    }
     let Ok(out) = Command::new("hyprctl").args(["-j", "devices"]).output() else {
         return "N/A".to_string();
     };
@@ -1550,6 +1560,9 @@ pub fn keyboard_info() -> String {
 /// Click on the keyboard sensor: next configured layout on the main
 /// keyboard (a single-layout setup stays put).
 pub fn keyboard_next_layout() {
+    if !crate::compositor::supports(crate::compositor::Feature::Keyboard) {
+        return;
+    }
     let Ok(out) = Command::new("hyprctl").args(["-j", "devices"]).output() else {
         return;
     };

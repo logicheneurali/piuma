@@ -336,7 +336,7 @@ Each sensor's `source` object has a `type` plus the parameters listed
 | `temp_gpu`       | GPU temperature (`60°C`): the same probe as `perc_gpu` (nvidia-smi, then DRM hwmon) | —                                                              |
 | `net_state`      | interface state (`connected`)                                | `interface`                                                             |
 | `net_info`       | active NetworkManager connection: VPN, Wi-Fi SSID or wired name (`offline` when none) | —                                                     |
-| `wifi`           | Wi-Fi state: SSID when online, `no internet` when associated without access, `off` when down; **the icon shows the signal** (excellent ≥75%, good ≥50%, ok ≥25%, weak below) | — |
+| `wifi`           | Wi-Fi state: SSID when online, `no internet` when associated without access, `off` when down; **the icon shows the signal** (excellent ≥75%, good ≥50%, ok ≥25%, weak below); **clicking** opens the network picker (NetworkManager via `nmcli`) | — |
 | `power_profile`  | power-profiles-daemon profile (`Balanced`); click cycles it; the bar shows just its icon, the profile name on hover | —                                                                       |
 | `bluetooth`      | BlueZ adapter (`Off`, `On`, `On (2)` or the connected device); click toggles it | —                                                     |
 | `keyboard`       | main keyboard layout (`IT`, `IT CAPS`, `IT NUM`); click switches layout | —                                                              |
@@ -352,6 +352,7 @@ Each sensor's `source` object has a `type` plus the parameters listed
 | `media`          | MPRIS player: `[⏮][⏵/⏸][⏭] title — artist` (20 chars each); the buttons control the player (dimmed when it cannot), wheel prev/next; hover shows `artist - title position/length` with a progress bar | —                                           |
 | `tray`           | system tray icons (StatusNotifierItem)                       | —                                                                       |
 | `notifications`  | newest active notification (`N6 newest (5)`)                 | —                                                                       |
+| `taskbar`        | one slot per open window (click focus, middle close, right workspace menu); `show_titles` adds the window title or app id, max 25 chars and shortened to fit the available space, with all slots the same width | `show_titles` (default false)                                           |
 | `lock`           | lock-screen trigger: shows its name/icon, **clicking locks** every output (password to unlock) | —                                            |
 | `caffeine`       | idle-inhibit toggle: shows `on`/`off`, clicking flips it; while on, the idle lock stays away | —                                              |
 | `power`          | power menu trigger: **clicking** opens lock / log out / suspend / reboot / shut down | —                                                       |
@@ -368,7 +369,14 @@ seconds from NetworkManager (signal and SSID) and its connectivity state
 **iwd**'s D-Bus API (state, SSID, signal in dBm), which requires the user
 to be in iwd's allowed groups (`wheel` or `network`). If the manager
 cannot report connectivity, a cached TCP reachability probe decides
-`internet` (one attempt every 30 s, 1.5 s timeout). A static `icon` set
+`internet` (one attempt every 30 s, 1.5 s timeout). Clicking `wifi`
+opens the built-in network picker: it scans through NetworkManager
+(`nmcli`), lists visible networks (connected first, then strongest
+signal, saved profiles marked), activates a saved or open network
+directly, and asks for a password in a masked field (Enter connects,
+Esc goes back; wheel or the arrows scroll longer lists). Enterprise
+networks need an existing saved profile, and without NetworkManager the
+popup says so instead of launching a distro-specific tool. A static `icon` set
 on the sensor overrides the signal icon; otherwise the theme's
 `network-wireless-signal-*` symbols are used, so the icon theme must
 provide them. The other three probe their daemon at most

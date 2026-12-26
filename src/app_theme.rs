@@ -688,6 +688,9 @@ fn sync_qt(config_path: &Path, tones: &Tones, enabled: bool) {
 }
 
 fn sync_hypr_env(enabled: bool, theme_root: Option<&Path>) {
+    if !crate::compositor::supports(crate::compositor::Feature::HyprlandEnv) {
+        return;
+    }
     let Some(dir) = crate::xdg::config() else { return; };
     let file = dir.join("hypr").join("hyprland.lua");
     if !file.exists() { return; }

@@ -4,6 +4,7 @@
 use crate::config;
 use crate::icons;
 use iced_exwlshell::reexport::{Anchor, Margin};
+use iced_exwlshell::settings::LayerSize;
 
 /// What a section's title and inset take from the icon's cross axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,6 +174,31 @@ pub(crate) fn panel_size(
     };
 
     iced_exwlshell::settings::LayerSize { width, height }
+}
+
+/// Every layer-shell property a bar surface takes from the config and
+/// its layout anchor: recomputed on reload for each panel so thickness,
+/// gap, anchor and section-layout changes reach every bar.
+pub(crate) struct SurfaceGeometry {
+    pub size: LayerSize,
+    pub anchor: Anchor,
+    pub zone: i32,
+    pub margin: Margin,
+}
+
+pub(crate) fn surface_geometry(
+    config: &config::Config,
+    screen_width: u32,
+    layout_anchor: Option<&str>,
+) -> SurfaceGeometry {
+    SurfaceGeometry {
+        size: panel_size(config, screen_width, layout_anchor),
+        anchor: panel_anchor_for(config, layout_anchor),
+        // The compositor adds the margin to the exclusive zone: the zone
+        // is the surface alone, the gap rides the margin.
+        zone: panel_thickness(config) as i32,
+        margin: panel_margin(config, layout_anchor),
+    }
 }
 
 /// Where the bar's surface starts inside its output: the gap it stands
@@ -626,6 +652,42 @@ mod tests {
             panel_inset(&docked, panel_anchor_for(&docked, Some("top"))),
             (0, 0)
         );
+    }
+
+    /// The per-surface geometry helper recomputes size, anchor, zone and
+    /// margin from the shared config for any panel: gap/thickness and the
+    /// section-layout fallback reach secondary panels too.
+    #[test]
+    fn surface_geometry_follows_shared_and_fallback_settings() {
+        let cfg = |gap: u32, thickness: u32, layout: &str| {
+            serde_json::from_str::<config::Config>(&format!(
+                r#"{{"panel":{{"gap":{gap},"thickness":{thickness},"section_layout":"{layout}","sections":[]}}}}"#
+            ))
+            .unwrap()
+        };
+        let horizontal = cfg(0, 26, "horizontal");
+        let floated = cfg(10, 30, "horizontal");
+        let docked = surface_geometry(&horizontal, 1920, None);
+        let floated_geom = surface_geometry(&floated, 1920, None);
+        assert_eq!(docked.zone, 26);
+        assert_eq!(floated_geom.zone, 30);
+        assert_eq!((docked.margin.top, docked.margin.left), (0, 0));
+        assert_eq!((floated_geom.margin.top, floated_geom.margin.left), (10, 0));
+        assert_eq!(
+            floated_geom.size.width,
+            iced_exwlshell::settings::Extent::px(1900)
+        );
+
+        let vertical = cfg(10, 30, "vertical");
+        let side = surface_geometry(&vertical, 1920, None);
+        assert_eq!(side.size.width, iced_exwlshell::settings::Extent::px(30));
+        assert!(side.anchor.contains(Anchor::Left));
+        assert_eq!((side.margin.left, side.margin.top), (10, 10));
+        // An explicit bottom anchor on the same global settings stays horizontal.
+        let bottom = surface_geometry(&vertical, 1920, Some("bottom"));
+        assert_eq!(bottom.anchor, Anchor::Bottom);
+        assert_eq!(bottom.margin.bottom, 10);
+        assert_eq!(bottom.margin.top, 0);
     }
 
     /// The zone handed to the compositor is the thickness alone; the gap

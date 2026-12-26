@@ -103,6 +103,7 @@ const LEGACY_CONFIG: &str = r##"{
 /// A PiumaSetup that never touches the filesystem or config dir.
 fn fixture() -> PiumaSetup {
     PiumaSetup {
+        compositor: crate::compositor::Compositor::Hyprland,
         config: PiumaConfig::default(),
         active_tab: Tab::Panel,
         status_message: None,
@@ -125,6 +126,7 @@ fn fixture() -> PiumaSetup {
         layouts: Vec::new(),
         active_theme: None,
         pending_close: None,
+        restart_warning: None,
         section_filter: String::new(),
         document_loaded: false,
         undo: Vec::new(),
@@ -1049,17 +1051,51 @@ fn glass_roundtrip() {
     assert_eq!(parsed.panel.tweaks.unwrap().glass.unwrap().opacity, 1.0);
 }
 
-/// The footer's reload hint watches the root `panels` value: a changed
-/// panel set needs the bar restarted, everything else hot-reloads.
+/// A successful restart clears the persistent footer warning.
 #[test]
-fn panel_changes_are_detected_for_the_reload_hint() {
-    use crate::state::panels_of;
-    let one = r#"{"panel":{},"panels":[{"anchor":"top"}]}"#;
-    let two = r#"{"panel":{},"panels":[{"anchor":"top"},{"anchor":"bottom"}]}"#;
-    assert_eq!(panels_of(one), panels_of(one));
-    assert_ne!(panels_of(one), panels_of(two));
-    assert_eq!(panels_of("{}"), None);
-    assert_ne!(panels_of("{}"), panels_of(one));
+fn successful_reload_clears_restart_warning() {
+    let mut state = fixture();
+    state.restart_warning = Some("panel count change".to_string());
+    let _ = update(&mut state, Message::PiumaReloaded(Ok(())));
+    assert!(state.restart_warning.is_none());
+}
+
+/// A restart is required only when the panel count or a panel output
+/// changes; live-reloaded layout fields do not trigger the warning.
+#[test]
+fn restart_reason_only_for_panel_count_or_output() {
+    use crate::state::restart_reason;
+    let one = r#"{"panel":{"output":"HDMI-A-1","sections":[]}}"#;
+    let live_changes = r#"{"panel":{"output":"HDMI-A-1","gap":8,"thickness":30,"sections":[]},
+        "panels":[{"output":"HDMI-A-1","anchor":"bottom","align":"fill","sections":["A"]}]}"#;
+    assert_eq!(restart_reason(one, live_changes), None);
+
+    let moved = r#"{"panel":{"output":"eDP-1","sections":[]}}"#;
+    assert_eq!(
+        restart_reason(one, moved).as_deref(),
+        Some("panel output change")
+    );
+    let two = r#"{"panel":{"output":"HDMI-A-1","sections":[]},
+        "panels":[{"output":"HDMI-A-1"},{"output":"eDP-1"}]}"#;
+    assert_eq!(
+        restart_reason(one, two).as_deref(),
+        Some("panel count change")
+    );
+    let moved_secondary = r#"{"panel":{"output":"HDMI-A-1","sections":[]},
+        "panels":[{"output":"HDMI-A-1"},{"output":"DP-1"}]}"#;
+    assert_eq!(
+        restart_reason(two, moved_secondary).as_deref(),
+        Some("panel output change")
+    );
+    // "auto"/absent are the same pointed output.
+    let auto = r#"{"panel":{"output":"auto","sections":[]}}"#;
+    let absent = r#"{"panel":{"sections":[]}}"#;
+    assert_eq!(restart_reason(auto, absent), None);
+    let all = r#"{"panel":{"output":"all","sections":[]}}"#;
+    assert_eq!(
+        restart_reason(all, absent).as_deref(),
+        Some("panel output change")
+    );
 }
 
 /// The floating window menu round-trips into the bar's schema; an
@@ -1415,6 +1451,79 @@ fn available_source_types_are_sorted() {
     sorted.sort();
     assert_eq!(types, sorted, "the unknown type must sort in too");
     assert!(types.contains(&"z_custom_type".to_string()));
+}
+
+/// The taskbar title toggle loads from `source.show_titles`, saves only
+/// when on, and stays absent (false) by default.
+#[test]
+fn taskbar_show_titles_roundtrips() {
+    let mut state = fixture();
+    state
+        .load_from_json(
+            r##"{"panel":{"sections":[{"name":"s","sensors":[{"name":"T","source":{"type":"taskbar","show_titles":true}}]}]}}"##,
+        )
+        .expect("parse");
+    assert!(state.config.sections[0].sensors[0].source_config.show_titles);
+    let saved: JsonValue =
+        serde_json::from_str(&state.serialize().expect("serialize")).expect("json");
+    assert_eq!(
+        saved["panel"]["sections"][0]["sensors"][0]["source"]["show_titles"].as_bool(),
+        Some(true)
+    );
+
+    state.config.sections[0].sensors[0].source_config.show_titles = false;
+    let saved: JsonValue =
+        serde_json::from_str(&state.serialize().expect("serialize")).expect("json");
+    assert!(
+        saved["panel"]["sections"][0]["sensors"][0]["source"]
+            .get("show_titles")
+            .is_none(),
+        "off omits the key"
+    );
+
+    let mut absent = fixture();
+    absent
+        .load_from_json(
+            r##"{"panel":{"sections":[{"name":"s","sensors":[{"name":"T","source":{"type":"taskbar"}}]}]}}"##,
+        )
+        .expect("parse");
+    assert!(
+        !absent.config.sections[0].sensors[0].source_config.show_titles,
+        "missing flag defaults to off"
+    );
+}
+
+/// On Niri the Hyprland-only source types disappear from the picker,
+/// while their settings and the compatible tweaks stay saved untouched
+/// so returning to Hyprland restores everything.
+#[test]
+fn niri_setup_keeps_hyprland_only_settings_and_hides_their_sources() {
+    let niri = crate::compositor::Compositor::Niri;
+    assert!(!niri.source_type_supported("layout"));
+    assert!(!niri.source_type_supported("keyboard"));
+    assert!(niri.source_type_supported("window"));
+    assert!(niri.source_type_supported("workspace"));
+    assert!(niri.source_type_supported("taskbar"));
+    assert!(niri.source_type_supported("perc_cpu"));
+
+    let mut state = fixture();
+    state.compositor = niri;
+    state
+        .load_from_json(
+            r##"{"panel":{"sections":[],"tweaks":{"dynamic_gaps":{"enabled":true,"min":4,"max":16},"glass":{"enabled":true}}}}"##,
+        )
+        .expect("parse");
+    let saved: JsonValue =
+        serde_json::from_str(&state.serialize().expect("serialize")).expect("json");
+    assert_eq!(
+        saved["panel"]["tweaks"]["dynamic_gaps"]["enabled"].as_bool(),
+        Some(true),
+        "Hyprland-only settings stay saved on Niri"
+    );
+    assert_eq!(
+        saved["panel"]["tweaks"]["glass"]["enabled"].as_bool(),
+        Some(true)
+    );
 }
 
 /// State seeded with two sections of one sensor each: enough to drive

@@ -255,7 +255,7 @@ pub(crate) fn modal_card(state: &PiumaSetup) -> Element<'_, Message> {
                     Message::SensorQueryChanged,
                 )
                 .width(Length::Fill),
-                source_picker_grid(pal, &state.config, kind, query),
+                source_picker_grid(pal, &state.config, kind, query, state.compositor),
                 Row::new()
                     .push(
                         text(source_label(canonical_type(kind)))
@@ -527,6 +527,7 @@ fn source_picker_grid<'a>(
     cfg: &'a PiumaConfig,
     selected: &str,
     query: &str,
+    compositor: crate::compositor::Compositor,
 ) -> Element<'a, Message> {
     const COLUMNS: usize = 2;
     let needle = query.trim().to_lowercase();
@@ -534,11 +535,13 @@ fn source_picker_grid<'a>(
     let mut row = Row::new().spacing(6);
     let mut cells = 0;
     for kind in available_source_types(selected).into_iter().filter(|kind| {
-        needle.is_empty()
-            || kind.to_lowercase().contains(&needle)
-            || source_label(canonical_type(kind))
-                .to_lowercase()
-                .contains(&needle)
+        (kind.as_str() == selected
+            || compositor.source_type_supported(canonical_type(kind)))
+            && (needle.is_empty()
+                || kind.to_lowercase().contains(&needle)
+                || source_label(canonical_type(kind))
+                    .to_lowercase()
+                    .contains(&needle))
     }) {
         let is_selected = kind == selected;
         row = row.push(

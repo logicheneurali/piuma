@@ -56,6 +56,20 @@ pub(crate) enum Action {
 impl Action {
     pub(crate) const ALL: [Action; 3] = [Action::Close, Action::Float, Action::Sticky];
 
+    /// The actions the taskbar menu offers on the running compositor:
+    /// Sticky/pin only where the compositor has the concept (Hyprland).
+    pub(crate) fn available() -> Vec<Action> {
+        Action::ALL
+            .into_iter()
+            .filter(|action| match action {
+                Action::Sticky => crate::compositor::supports(
+                    crate::compositor::Feature::StickyWindows,
+                ),
+                Action::Close | Action::Float => true,
+            })
+            .collect()
+    }
+
     /// The theme icon, the fallback letter and the tooltip-free label.
     fn icon(self, pinned: bool) -> &'static str {
         match self {
@@ -251,23 +265,27 @@ fn position(config: &config::Config) -> WindowMenuPosition {
 }
 
 pub(crate) fn enabled(config: &config::Config) -> bool {
-    config
-        .panel
-        .tweaks
-        .as_ref()
-        .and_then(|t| t.window_menu.as_ref())
-        .is_some_and(|w| w.enabled)
+    crate::compositor::supports(crate::compositor::Feature::WindowMenu)
+        && config
+            .panel
+            .tweaks
+            .as_ref()
+            .and_then(|t| t.window_menu.as_ref())
+            .is_some_and(|w| w.enabled)
 }
 
 /// The idle seconds that hide the menu, `None` while the tweak or its
 /// toggle is off.
 pub(crate) fn idle_timeout(config: &config::Config) -> Option<u32> {
+    if !enabled(config) {
+        return None;
+    }
     config
         .panel
         .tweaks
         .as_ref()
         .and_then(|t| t.window_menu.as_ref())
-        .filter(|w| w.enabled && w.hide_idle)
+        .filter(|w| w.hide_idle)
         .map(|w| w.hide_after)
 }
 

@@ -202,6 +202,9 @@ pub(crate) fn cursor_bar(panel: &Panel) -> (Anchor, (i32, i32)) {
 
 /// The cursor's global position straight from the compositor.
 pub(crate) fn hyprctl_cursor_global() -> Option<(i32, i32)> {
+    if !crate::compositor::supports(crate::compositor::Feature::CursorPos) {
+        return None;
+    }
     let out = std::process::Command::new("hyprctl")
         .args(["cursorpos", "-j"])
         .output()
@@ -382,15 +385,14 @@ pub(crate) fn sync(panel: &mut Panel) -> Command<Message> {
     if tooltip_expired(tip.opened_at, Instant::now()) {
         return hide(panel);
     }
-    let Some(at) = hyprctl_cursor_global() else {
-        return Command::none();
-    };
-    if panel
-        .hypr
-        .as_ref()
-        .is_some_and(|snapshot| snapshot.focused_covers(at))
-    {
-        return hide(panel);
+    if let Some(at) = hyprctl_cursor_global() {
+        if panel
+            .hypr
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.focused_covers(at))
+        {
+            return hide(panel);
+        }
     }
     Command::none()
 }

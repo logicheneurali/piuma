@@ -106,13 +106,14 @@ pub(crate) fn spawn_read(panel: &mut Panel) -> Command<Message> {
         .collect();
     // Dynamic gaps count the open windows every pass; off = no snapshot
     // unless a configured sensor already needs it.
-    let dynamic_gaps = panel
-        .config
-        .panel
-        .tweaks
-        .as_ref()
-        .and_then(|t| t.dynamic_gaps.as_ref())
-        .is_some_and(|g| g.enabled);
+    let dynamic_gaps = crate::compositor::supports(crate::compositor::Feature::Tweaks)
+        && panel
+            .config
+            .panel
+            .tweaks
+            .as_ref()
+            .and_then(|t| t.dynamic_gaps.as_ref())
+            .is_some_and(|g| g.enabled);
     let want_dashboard = panel.dashboard.is_some();
     Command::perform(
         smol::unblock(move || sensor_runner::read_all(&sources, dynamic_gaps, want_dashboard)),
@@ -280,7 +281,7 @@ pub(crate) fn apply_read(panel: &mut Panel, data: sensor_runner::Reads) -> Vec<C
                 // Taskbar sensors rebuild their icon slots from the
                 // shared snapshot per pass; the icons resolve
                 // through the memoized theme lookups.
-                let taskbar_icons = matches!(s.source, config::SensorSource::Taskbar {})
+                let taskbar_icons = matches!(s.source, config::SensorSource::Taskbar { .. })
                     .then(|| windows::task_icons(hypr.as_ref()));
                 // The grid's fraction of its reference: the value itself
                 // for percentages, the reading's own used/total for the

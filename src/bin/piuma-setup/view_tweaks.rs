@@ -6,6 +6,7 @@
 use iced::widget::{button, column, pick_list, text, toggler, Row, Slider};
 use iced::{Alignment, Element, Length};
 
+use crate::compositor::Feature;
 use crate::controls::{color_control, form_grid, invalid_under, slider_control};
 use crate::model::{
     window_menu_label, BordersCfg, GlassCfg, ScreensaverCfg, ShadowsCfg, VideoDimCfg,
@@ -78,8 +79,31 @@ pub(crate) fn tweaks_settings(state: &PiumaSetup) -> Element<'_, Message> {
     .into()
 }
 
+/// Placeholder card for a Hyprland-only tweak on another compositor: the
+/// card stays visible (its config is kept) but its controls are off.
+fn unavailable_card<'a>(pal: Palette, title: &'static str) -> Element<'a, Message> {
+    card(
+        pal,
+        column![
+            text(title).size(16).style(muted_text(pal)),
+            text(
+                "Available only on Hyprland. Your settings are kept and apply again \
+                 when piuma runs on Hyprland."
+            )
+            .size(BODY)
+            .style(muted_text(pal)),
+        ]
+        .spacing(10)
+        .width(Length::Fill),
+    )
+    .into()
+}
+
 /// `panel.tweaks.dynamic_gaps`: gap size driven by the open-window count.
 fn dynamic_gaps_card(state: &PiumaSetup, pal: Palette) -> Element<'_, Message> {
+    if !state.compositor.supports(Feature::Tweaks) {
+        return unavailable_card(pal, "Dynamic gaps");
+    }
     let gaps = state
         .config
         .tweaks
@@ -132,6 +156,9 @@ fn dynamic_gaps_card(state: &PiumaSetup, pal: Palette) -> Element<'_, Message> {
 
 /// `panel.tweaks.window_menu`: the floating close/float/sticky menu.
 fn window_menu_card(state: &PiumaSetup, pal: Palette) -> Element<'_, Message> {
+    if !state.compositor.supports(Feature::WindowMenu) {
+        return unavailable_card(pal, "Window menu");
+    }
     let menu = state
         .config
         .tweaks
@@ -208,6 +235,9 @@ fn window_menu_card(state: &PiumaSetup, pal: Palette) -> Element<'_, Message> {
 /// `panel.tweaks.shadows`: Hyprland's `decoration:shadow:*`, every option
 /// the compositor takes.
 fn shadows_card(state: &PiumaSetup, pal: Palette) -> Element<'_, Message> {
+    if !state.compositor.supports(Feature::Tweaks) {
+        return unavailable_card(pal, "Window shadows");
+    }
     let shadows = state
         .config
         .tweaks
@@ -333,6 +363,9 @@ fn tenths_slider<'a>(
 /// `panel.tweaks.borders`: `general:border_size` and the two border
 /// colours.
 fn borders_card(state: &PiumaSetup, pal: Palette) -> Element<'_, Message> {
+    if !state.compositor.supports(Feature::Tweaks) {
+        return unavailable_card(pal, "Window borders");
+    }
     let borders = state
         .config
         .tweaks
@@ -394,6 +427,9 @@ fn borders_card(state: &PiumaSetup, pal: Palette) -> Element<'_, Message> {
 /// `panel.tweaks.cursor`: stop Hyprland warping the pointer onto the
 /// window that takes focus.
 fn cursor_card(state: &PiumaSetup, pal: Palette) -> Element<'_, Message> {
+    if !state.compositor.supports(Feature::Tweaks) {
+        return unavailable_card(pal, "Cursor warps");
+    }
     let cursor = state.config.tweaks.as_ref().and_then(|t| t.cursor.as_ref());
     let enabled = cursor.is_some_and(|c| c.enabled);
     card(
@@ -470,6 +506,9 @@ fn screensaver_card(state: &PiumaSetup, pal: Palette) -> Element<'_, Message> {
 /// `panel.tweaks.video_dim`: dim everything but a playing video's window
 /// after the idle delay. The description comes first, the limits after.
 fn video_dim_card(state: &PiumaSetup, pal: Palette) -> Element<'_, Message> {
+    if !state.compositor.supports(Feature::VideoDim) {
+        return unavailable_card(pal, "Video dim");
+    }
     let dim = state.config.tweaks.as_ref().and_then(|t| t.video_dim.as_ref());
     let enabled = dim.is_some_and(|v| v.enabled);
     // Absent block = the bar's defaults (off, 2 minutes, 60%).

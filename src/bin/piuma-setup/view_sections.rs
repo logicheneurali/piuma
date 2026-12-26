@@ -511,6 +511,25 @@ pub(crate) fn sensor_view<'a>(
                 value.to_string(),
             ),
         ),
+        "taskbar" => column![
+            toggler(sensor.source_config.show_titles)
+                .label("Show window titles")
+                .on_toggle(move |value| Message::SensorSourceTypeConfigChanged(
+                    section_index,
+                    sensor_index,
+                    "show_titles".to_string(),
+                    value.to_string(),
+                )),
+            text(
+                "Shows the window title (or app id) to the right of the icon: at most 25 \
+                 characters, shortened to fit the available space; every task keeps the same width."
+            )
+            .size(10)
+            .style(muted_text(pal)),
+        ]
+        .spacing(2)
+        .width(Length::Fill)
+        .into(),
         "clock" | "calendar" => {
             let current = sensor.source_config.format.as_deref().unwrap_or("");
             let presets = if canonical_type(&sensor.source_type) == "clock" {

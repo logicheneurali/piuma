@@ -1,16 +1,19 @@
 //! Monitor, output and layer-shell placement helpers.
 //!
 //! Hyprland reports physical pixels; layer-shell sizes are logical, so a
-//! scaled output is divided by its scale. These helpers are pure where it
-//! matters (`*_in` parse a `hyprctl monitors -j` document) so the tests
-//! can feed real answers.
+//! scaled output is divided by its scale. Niri's IPC reports logical
+//! pixels already. These helpers are pure where it matters (`*_in` parse
+//! a `hyprctl monitors -j` document, `niri_size_from` a list of outputs)
+//! so the tests can feed real answers.
 
 use std::time::Instant;
 
 use iced_exwlshell::reexport::OutputOption;
 use iced_exwlshell::settings::StartMode;
 
+use crate::compositor::{self, Compositor};
 use crate::config;
+use crate::niri;
 use crate::{SCREEN_WIDTH, SCREEN_HEIGHT};
 
 /// Last monitor list with its timestamp: outputs change rarely (hotplug),
@@ -35,10 +38,18 @@ pub(crate) fn monitor_names() -> Vec<String> {
             }
         }
     }
-    let Ok(output) = std::process::Command::new("hyprctl").args(["monitors", "-j"]).output() else {
-        return Vec::new();
+    let names = if compositor::detect() == Compositor::Niri {
+        niri::outputs()
+            .into_iter()
+            .filter(|output| output.logical.is_some())
+            .map(|output| output.name)
+            .collect()
+    } else {
+        let Ok(output) = std::process::Command::new("hyprctl").args(["monitors", "-j"]).output() else {
+            return Vec::new();
+        };
+        monitor_names_json(&String::from_utf8_lossy(&output.stdout))
     };
-    let names = monitor_names_json(&String::from_utf8_lossy(&output.stdout));
     // An empty answer is never cached: a transient hyprctl failure
     // retries on the next tick instead of freezing the list.
     if !names.is_empty() {
@@ -65,6 +76,15 @@ pub(crate) fn monitor_names_json(json: &str) -> Vec<String> {
 /// window's global rect into each output's own coordinates (layer-shell
 /// surfaces are per output).
 pub(crate) fn monitor_origins() -> Vec<(String, i32, i32)> {
+    if compositor::detect() == Compositor::Niri {
+        return niri::outputs()
+            .into_iter()
+            .filter_map(|output| {
+                let logical = output.logical?;
+                Some((output.name, logical.x, logical.y))
+            })
+            .collect();
+    }
     std::process::Command::new("hyprctl")
         .args(["monitors", "-j"])
         .output()
@@ -97,6 +117,11 @@ pub(crate) fn monitor_origins_in(json: &str) -> Vec<(String, i32, i32)> {
 /// picked another output once a second monitor joined (the popup
 /// opened over on it); no answer falls back to the old behaviour.
 pub(crate) fn focused_output() -> Option<(String, i32, i32)> {
+    if compositor::detect() == Compositor::Niri {
+        let output = niri::focused_output()?;
+        let logical = output.logical?;
+        return Some((output.name, logical.x, logical.y));
+    }
     let output = std::process::Command::new("hyprctl")
         .args(["monitors", "-j"])
         .output()
@@ -223,15 +248,53 @@ pub(crate) fn focused_screen_size() -> (i32, i32) {
         .unwrap_or(unsafe { (SCREEN_WIDTH as i32, SCREEN_HEIGHT as i32) })
 }
 
-/// [`screen_size_in`] against the live compositor; 1920×1080 when
-/// `hyprctl` cannot answer.
+/// [`screen_size_in`] against the live compositor; 1920×1080 when the
+/// compositor cannot answer.
 pub(crate) fn screen_size_for(output: Option<&str>) -> (u32, u32) {
+    if compositor::detect() == Compositor::Niri {
+        return niri_screen_size(output).unwrap_or((1920, 1080));
+    }
     std::process::Command::new("hyprctl")
         .args(["monitors", "-j"])
         .output()
         .ok()
         .and_then(|out| screen_size_in(&String::from_utf8_lossy(&out.stdout), output))
         .unwrap_or((1920, 1080))
+}
+
+/// Logical size of a Niri output selection: the named output, else the
+/// focused one, else the first mapped output (the same fallbacks as
+/// [`screen_size_in`]).
+pub(crate) fn niri_size_from(
+    outputs: &[niri::Output],
+    focused: Option<&niri::Output>,
+    output: Option<&str>,
+) -> Option<(u32, u32)> {
+    let size = |o: &niri::Output| o.logical.as_ref().map(|l| (l.width, l.height));
+    let named = output
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && *name != "auto")
+        .and_then(|name| outputs.iter().find(|o| o.name == name))
+        .and_then(size);
+    named
+        .or_else(|| focused.and_then(size))
+        .or_else(|| outputs.iter().find_map(size))
+}
+
+/// Live Niri size: skips the `FocusedOutput` round trip when the wanted
+/// output is named and mapped.
+fn niri_screen_size(output: Option<&str>) -> Option<(u32, u32)> {
+    let outputs = niri::outputs();
+    let named = output
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && *name != "auto")
+        .is_some_and(|name| {
+            outputs
+                .iter()
+                .any(|o| o.name == name && o.logical.is_some())
+        });
+    let focused = (!named).then(niri::focused_output).flatten();
+    niri_size_from(&outputs, focused.as_ref(), output)
 }
 
 

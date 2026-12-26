@@ -80,15 +80,13 @@ pub(crate) fn percent<'a>(
     font: Font,
     font_size: u32,
 ) -> Element<'a, Message> {
-    container(
-        text(percent_text(value))
-            .size(font_size.saturating_sub(1))
-            .color(color)
-            .font(font)
-            .line_height(iced::widget::text::LineHeight::Absolute(
-                crate::bar_line_height(font_size.saturating_sub(1)).into(),
-            )),
-    )
+    let size = font_size.saturating_sub(1);
+    container(crate::text_util::bar_text(
+        text(percent_text(value)).size(size).color(color).font(font),
+        font,
+        size,
+        crate::bar_line_height(size),
+    ))
     .width(Length::Fixed(LABEL_W))
     .align_x(Alignment::End)
     .into()

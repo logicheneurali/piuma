@@ -1222,6 +1222,13 @@ pub(crate) fn monitor_outputs() -> Vec<String> {
     static CACHE: OnceLock<Vec<String>> = OnceLock::new();
     CACHE
         .get_or_init(|| {
+            if crate::compositor::detect() == crate::compositor::Compositor::Niri {
+                return crate::niri::outputs()
+                    .into_iter()
+                    .filter(|output| output.logical.is_some())
+                    .map(|output| output.name)
+                    .collect();
+            }
             std::process::Command::new("hyprctl")
                 .args(["monitors", "-j"])
                 .output()

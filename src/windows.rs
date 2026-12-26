@@ -1,9 +1,8 @@
-//! The `taskbar` sensor: the open windows read from `hyprctl
-//! clients -j` at every sensor tick (one fork per second, like every
-//! polling sensor — no watcher) and the Hyprland 0.56 Lua dispatches
-//! behind the icon clicks. Each entry carries its window's address, so
-//! a click targets that exact window no matter what has the focus by
-//! the time it lands.
+//! The `taskbar` sensor: the open windows of the shared compositor
+//! snapshot (Hyprland `clients -j` or Niri IPC) and the dispatches behind
+//! the icon clicks. Each entry carries its window's address/id, so a
+//! click targets that exact window no matter what has the focus by the
+//! time it lands.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -26,6 +25,10 @@ pub const SLOT_PAD: u16 = 1;
 /// `SLOT_PAD` on both neighbours it is all the visible space between two
 /// icons (the artwork keeps its own transparent margin on top of it).
 pub const ROW_GAP: u16 = 2;
+/// Gap between an icon and its description when `show_titles` is on.
+const TITLE_GAP: u16 = 6;
+/// Longest window description shown beside a taskbar icon.
+const TITLE_MAX_CHARS: usize = 25;
 
 /// One slot's total width in the row: the icon, its padding both sides
 /// and the gap after it — the number `main` needs to cap the row to the
@@ -90,13 +93,30 @@ pub struct WinRow {
 
 /// One taskbar slot: the address the clicks dispatch against, the
 /// resolved theme icon (`None` = fall back to the generic executable),
-/// the title shown on hover and the active flag.
+/// the title shown on hover/description, the app id used as fallback and
+/// the active flag.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TaskIcon {
     pub address: String,
     pub icon: Option<PathBuf>,
     pub title: String,
+    /// WM_CLASS / Niri app_id: the description fallback when the window
+    /// has no title.
+    pub class: String,
     pub focused: bool,
+}
+
+impl TaskIcon {
+    /// The description a titled slot shows: the window title, or the app
+    /// id when the title is empty.
+    pub fn label(&self) -> &str {
+        let title = self.title.trim();
+        if title.is_empty() {
+            self.class.trim()
+        } else {
+            title
+        }
+    }
 }
 
 /// Visual parameters for the row: the slot corner radius plus the two
@@ -108,6 +128,13 @@ pub struct RowStyle {
     pub hover_bg: Option<iced::Color>,
     /// Fill behind the active window's slot.
     pub active_bg: Option<iced::Color>,
+    /// Description text colour (the sensor's resolved text colour).
+    pub text_color: iced::Color,
+    /// Font the sensor draws with (used to measure and fit titles).
+    pub font: iced::Font,
+    pub font_size: u32,
+    /// Show the window description to the right of each icon.
+    pub show_titles: bool,
 }
 
 /// The taskbar's slots: one per window of the shared snapshot, in
@@ -131,6 +158,7 @@ pub fn task_icons(snap: Option<&crate::hypr::Snapshot>) -> Vec<TaskIcon> {
                 address: row.address.clone(),
                 icon,
                 title: row.title.clone(),
+                class: row.class.clone(),
                 focused: row.focused,
             }
         })
@@ -183,6 +211,48 @@ pub(crate) fn parse_clients(json: &str) -> Vec<WinRow> {
                 visible: c.get("visible").and_then(|v| v.as_bool()).unwrap_or(true),
                 pinned: c.get("pinned").and_then(|v| v.as_bool()).unwrap_or(false),
             })
+        })
+        .collect()
+}
+
+/// Map Niri's `Windows` onto the shared rows: id becomes the opaque
+/// address, app_id the class, workspace_id resolves through the
+/// workspace list (falling back to the id), and the size comes from the
+/// window layout (global positions are not exposed by Niri).
+pub(crate) fn from_niri(
+    windows: &[crate::niri::Window],
+    workspaces: &[crate::niri::Workspace],
+) -> Vec<WinRow> {
+    windows
+        .iter()
+        .map(|window| {
+            let workspace = window
+                .workspace_id
+                .and_then(|id| workspaces.iter().find(|ws| ws.id == id));
+            let (w, h) = window
+                .layout
+                .as_ref()
+                .and_then(|layout| layout.window_size)
+                .unwrap_or((0, 0));
+            WinRow {
+                address: window.id.to_string(),
+                pid: window.pid.unwrap_or(0).max(0) as u32,
+                class: window.app_id.clone().unwrap_or_default(),
+                title: window.title.clone().unwrap_or_default(),
+                workspace: workspace
+                    .map(crate::niri::Workspace::display_name)
+                    .or_else(|| window.workspace_id.map(|id| id.to_string()))
+                    .unwrap_or_else(|| "?".to_string()),
+                focused: window.is_focused,
+                x: 0,
+                y: 0,
+                w,
+                h,
+                floating: window.is_floating,
+                fullscreen: false,
+                visible: workspace.is_some_and(|ws| ws.is_active),
+                pinned: false,
+            }
         })
         .collect()
 }
@@ -349,29 +419,67 @@ pub fn resize_rel_call(address: &str, dx: i32, dy: i32) -> String {
     )
 }
 
+fn is_niri() -> bool {
+    crate::compositor::detect() == crate::compositor::Compositor::Niri
+}
+
+/// Run a Niri IPC action off the UI thread, like the fire-and-forget
+/// hyprctl dispatches below.
+fn spawn_niri(job: impl FnOnce() -> bool + Send + 'static) {
+    std::thread::spawn(move || {
+        if !job() {
+            eprintln!("[piuma] niri: action failed");
+        }
+    });
+}
+
 pub fn focus(address: &str) {
+    if is_niri() {
+        let address = address.to_string();
+        spawn_niri(move || crate::niri::focus_window(&address));
+        return;
+    }
     run(focus_call(address));
 }
 
 pub fn close_window(address: &str) {
+    if is_niri() {
+        let address = address.to_string();
+        spawn_niri(move || crate::niri::close_window(&address));
+        return;
+    }
     run(close_call(address));
 }
 
 /// Move a window to a workspace silently: it leaves without dragging
 /// the focus along (the bar stays where it is).
 pub fn move_to_workspace(address: &str, workspace: u32) {
+    if is_niri() {
+        let address = address.to_string();
+        spawn_niri(move || crate::niri::move_window_to_workspace(&address, workspace));
+        return;
+    }
     run(move_call(address, &workspace.to_string()));
 }
 
 /// Toggle a window between tiled and floating.
 pub fn toggle_float(address: &str) {
+    if is_niri() {
+        let address = address.to_string();
+        spawn_niri(move || crate::niri::toggle_floating(&address));
+        return;
+    }
     run(toggle_float_call(address));
 }
 
 /// Toggle the sticky flag. Hyprland pins floating windows only, so a
 /// tiled one is floated first; one `--batch` process keeps the two
-/// dispatches in order. Unpinning leaves the window floating.
+/// dispatches in order. Unpinning leaves the window floating. Niri has
+/// no sticky concept, so this is a no-op there.
 pub fn toggle_sticky(address: &str, floating: bool, pinned: bool) {
+    if is_niri() {
+        return;
+    }
     if pinned || floating {
         run(pin_call(address));
     } else {
@@ -509,33 +617,94 @@ fn parse_desktop(content: &str) -> (Option<String>, Option<String>) {
 
 // ── view ────────────────────────────────────────────────────────────
 
-/// One icon slot per window: left focuses it, middle requests its
-/// close, right opens the move-to-workspace menu under the cursor.
-/// The address rides the message — never an index a tick could shift
-/// under a queued press. The active window's slot keeps the sensor's
-/// fill (hover wins over it) and a non-empty title rides a tooltip,
-/// styled like the tray's. `per_line` is the wrap width in icons
-/// (`icons::icons_per_line` over the box's room): the slots flow
-/// horizontally and turn to the next line — every window visible and
-/// clickable, none capped away.
+/// Uniform slot geometry for titled taskbar slots: the shared `width`,
+/// `per_line` slots fitting the available main-axis room, and each
+/// visible item's fitted label (char-capped at [`TITLE_MAX_CHARS`], then
+/// pixel-fitted to the shared width so fewer characters fit when the
+/// sensor has less room).
+fn title_layout(
+    items: &[&TaskIcon],
+    style: &RowStyle,
+    available: u32,
+) -> (usize, u32, Vec<String>) {
+    let icon = u32::from(icon_target());
+    let min_w = icon + 2 * u32::from(SLOT_PAD);
+    let gap = u32::from(ROW_GAP);
+    let labels: Vec<String> = items
+        .iter()
+        .map(|item| crate::text_util::truncate_chars(item.label(), TITLE_MAX_CHARS))
+        .collect();
+    let widest = if labels.iter().any(|label| !label.is_empty()) {
+        u32::from(TITLE_GAP)
+            + u32::from(crate::text_width::widest(
+                &style.font,
+                style.font_size,
+                &labels,
+            ))
+    } else {
+        0
+    };
+    let desired = min_w + widest;
+    let per_line = usize::from(crate::icons::icons_per_line(
+        available,
+        min_w + gap,
+        gap,
+    ))
+    .max(1)
+    .min(items.len().max(1));
+    let fit_w = available.saturating_sub((per_line as u32 - 1) * gap) / per_line as u32;
+    let width = desired.min(fit_w).max(min_w);
+    let budget = width.saturating_sub(min_w + u32::from(TITLE_GAP));
+    let labels = if budget > 0 && labels.iter().any(|label| !label.is_empty()) {
+        let jobs: Vec<(String, u32)> = labels.into_iter().map(|label| (label, budget)).collect();
+        crate::text_width::fit(&style.font, style.font_size, &jobs)
+    } else {
+        vec![String::new(); labels.len()]
+    };
+    (per_line, width, labels)
+}
+
+/// One slot per window: left focuses it, middle requests its close,
+/// right opens the move-to-workspace menu under the cursor. The address
+/// rides the message — never an index a tick could shift under a queued
+/// press. The active window's slot keeps the sensor's fill (hover wins
+/// over it) and a non-empty title rides a tooltip, styled like the
+/// tray's. With `show_titles` every slot has the same fixed width and
+/// shows its description beside the icon; `available` is the sensor's
+/// usable main-axis room (screen width for a horizontal bar, thickness
+/// for a vertical one).
 pub fn row<'a>(
     items: &'a [TaskIcon],
     hover: Option<&str>,
     style: &RowStyle,
-    per_line: u16,
+    available: u32,
 ) -> iced::Element<'a, crate::Message> {
-    use iced::widget::{Column, MouseArea, Row, container};
+    use iced::widget::{Column, MouseArea, Row, container, text};
     let radius = f32::from(style.radius);
     let mut col = Column::new().spacing(f32::from(ROW_GAP));
     // Windows without an icon never rendered a slot: they are filtered
-    // before chunking so the lines count real icons only.
+    // before chunking so the lines count real slots only.
     let visible: Vec<_> = items
         .iter()
         .filter_map(|item| item.icon.as_deref().map(|path| (item, path)))
         .collect();
-    for chunk in visible.chunks(usize::from(per_line)) {
+    if visible.is_empty() {
+        return col.into();
+    }
+    let (per_line, title_width, labels) = if style.show_titles {
+        let refs: Vec<&TaskIcon> = visible.iter().map(|(item, _)| *item).collect();
+        let (per_line, width, labels) = title_layout(&refs, style, available);
+        (per_line as u16, width, labels)
+    } else {
+        (
+            crate::icons::icons_per_line(available, slot_width(), u32::from(ROW_GAP)),
+            0,
+            Vec::new(),
+        )
+    };
+    for (line, chunk) in visible.chunks(usize::from(per_line.max(1))).enumerate() {
         let mut row = Row::new().spacing(f32::from(ROW_GAP));
-        for &(item, path) in chunk {
+        for (index, &(item, path)) in chunk.iter().enumerate() {
             let address = item.address.clone();
             // Hover wins over active: the slot under the cursor is the one
             // being acted on.
@@ -546,8 +715,33 @@ pub fn row<'a>(
             } else {
                 None
             };
-            let slot = container(icons::widget(path, f32::from(icon_target())))
+            let label = labels
+                .get(line * usize::from(per_line.max(1)) + index)
+                .map(String::as_str)
+                .unwrap_or("");
+            let content: iced::Element<'a, crate::Message> = if style.show_titles {
+                let mut content = Row::new()
+                    .spacing(f32::from(TITLE_GAP))
+                    .align_y(iced::Alignment::Center);
+                content = content.push(icons::widget(path, f32::from(icon_target())));
+                if !label.is_empty() {
+                    content = content.push(crate::text_util::bar_text(
+                        text(label.to_string())
+                            .color(style.text_color)
+                            .size(style.font_size)
+                            .font(style.font),
+                        style.font,
+                        style.font_size,
+                        crate::bar_line_height(style.font_size),
+                    ));
+                }
+                content.into()
+            } else {
+                icons::widget(path, f32::from(icon_target()))
+            };
+            let mut slot = container(content)
                 .padding(iced::Padding::new(0.0).horizontal(f32::from(SLOT_PAD)))
+                .align_y(iced::Alignment::Center)
                 .style(move |_theme| iced::widget::container::Style {
                     background: fill.map(iced::Background::Color),
                     border: iced::Border {
@@ -556,6 +750,9 @@ pub fn row<'a>(
                     },
                     ..Default::default()
                 });
+            if style.show_titles {
+                slot = slot.width(iced::Length::Fixed(title_width as f32));
+            }
             let interactive = MouseArea::new(slot)
                 .on_press(crate::Message::TaskbarLeft(address.clone()))
                 .on_middle_press(crate::Message::TaskbarMiddle(address.clone()))
@@ -566,7 +763,7 @@ pub fn row<'a>(
                 // hover or tooltip (see `TaskbarIconLeave`).
                 .on_enter(crate::Message::TaskbarIconEnter {
                     address: address.clone(),
-                    title: item.title.clone(),
+                    title: item.label().to_string(),
                 })
                 .on_exit(crate::Message::TaskbarIconLeave { address })
                 .interaction(iced::mouse::Interaction::Pointer);
@@ -619,6 +816,87 @@ mod tests {
     fn parse_clients_survives_garbage() {
         assert!(parse_clients("not json").is_empty());
         assert!(parse_clients("[]").is_empty());
+    }
+
+    /// The description falls back to the app id when the title is empty;
+    /// titled slots share one width, cap labels at 25 chars and shorten
+    /// them further when the available room shrinks.
+    #[test]
+    fn titled_slots_are_uniform_and_capped() {
+        let icon = |title: &str, class: &str, focused: bool| TaskIcon {
+            address: "1".into(),
+            icon: None,
+            title: title.into(),
+            class: class.into(),
+            focused,
+        };
+        assert_eq!(icon("shell - vim", "kitty", false).label(), "shell - vim");
+        assert_eq!(icon("  ", "kitty", false).label(), "kitty");
+        assert_eq!(icon("", "", false).label(), "");
+
+        let long = "x".repeat(80);
+        let items = [
+            icon(&long, "kitty", false),
+            icon("short", "foot", true),
+        ];
+        let style = RowStyle {
+            radius: 4,
+            hover_bg: None,
+            active_bg: None,
+            text_color: iced::Color::BLACK,
+            font: iced::Font::DEFAULT,
+            font_size: 12,
+            show_titles: true,
+        };
+        let refs: Vec<&TaskIcon> = items.iter().collect();
+        let (per_line, width, labels) = title_layout(&refs, &style, 1000);
+        assert_eq!(per_line, 2);
+        assert!(labels[0].chars().count() <= TITLE_MAX_CHARS, "{:?}", labels[0]);
+        assert_eq!(labels[1], "short");
+        assert!(width > 0);
+
+        let (per_line_small, width_small, labels_small) = title_layout(&refs, &style, 80);
+        assert_eq!(per_line_small, 2);
+        assert!(width_small < width, "less room → narrower uniform slot");
+        assert!(
+            labels_small[0].chars().count() <= labels[0].chars().count(),
+            "less room → fewer characters"
+        );
+    }
+
+    /// Niri windows map onto the shared rows: decimal id as address,
+    /// app_id as class, workspace resolved by id (with display fallback),
+    /// size from the layout, and the flags the taskbar highlights.
+    #[test]
+    fn niri_windows_map_onto_rows() {
+        let workspaces = crate::niri::parse_workspaces(
+            r#"{"Ok":{"Workspaces":[
+                {"id":1,"idx":1,"name":null,"output":"HDMI-A-2","is_active":true,"is_focused":true},
+                {"id":3,"idx":2,"name":"mail","output":"HDMI-A-2","is_active":false,"is_focused":false}
+            ]}}"#,
+        )
+        .expect("workspaces");
+        let windows = crate::niri::parse_windows(
+            r#"{"Ok":{"Windows":[
+                {"id":2,"title":"shell","app_id":"kitty","pid":313838,"workspace_id":1,
+                 "is_focused":true,"is_floating":false,
+                 "layout":{"window_size":[1920,1080]}},
+                {"id":5,"title":"inbox","app_id":"thunderbird","pid":42,"workspace_id":3,
+                 "is_focused":false,"is_floating":true,
+                 "layout":{"window_size":[800,600]}}
+            ]}}"#,
+        )
+        .expect("windows");
+        let rows = from_niri(&windows, &workspaces);
+        assert_eq!(rows[0].address, "2");
+        assert_eq!(rows[0].class, "kitty");
+        assert_eq!(rows[0].workspace, "1");
+        assert!(rows[0].focused);
+        assert!(rows[0].visible, "workspace 1 is active");
+        assert_eq!((rows[0].w, rows[0].h), (1920, 1080));
+        assert_eq!(rows[1].workspace, "mail");
+        assert!(rows[1].floating);
+        assert!(!rows[1].visible, "workspace 3 is inactive");
     }
 
     /// Only `focusHistoryID == 0` is the active window; a background

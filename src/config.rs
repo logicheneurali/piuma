@@ -1071,11 +1071,15 @@ pub enum SensorSource {
     /// `panel.notifications` block).
     #[serde(rename = "notifications")]
     Notifications {},
-    /// Taskbar: one icon per open window — left focuses it, middle
-    /// requests its close, right opens the move-to-workspace menu
-    /// (windows.rs reads `hyprctl clients -j` per sensor tick).
+    /// Taskbar: one slot per open window — left focuses it, middle
+    /// requests its close, right opens the move-to-workspace menu.
+    /// `show_titles` adds the window title (or app id) to the right of
+    /// the icon, capped at 25 characters and shortened to fit.
     #[serde(rename = "taskbar")]
-    Taskbar {},
+    Taskbar {
+        #[serde(default)]
+        show_titles: bool,
+    },
     /// Window layout (roadmap layout-automatici): the click saves the
     /// current workspace's window arrangement in `piuma-layouts.json`
     /// under an automatic name (layouts.rs holds the engine and the
@@ -2184,8 +2188,8 @@ mod tests {
         assert!(out.contains(r#""notifications""#), "got: {out}");
     }
 
-    /// The taskbar sensor type parses (parameterless, like `window`) and
-    /// survives a save roundtrip.
+    /// The taskbar sensor type defaults `show_titles` off and preserves
+    /// the opt-in through a save roundtrip.
     #[test]
     fn taskbar_sensor_parses_and_roundtrips() {
         let cfg: Config = serde_json::from_str(
@@ -2194,10 +2198,19 @@ mod tests {
         .expect("sensor must parse");
         assert!(matches!(
             cfg.panel.sections[0].sensors[0].source,
-            SensorSource::Taskbar {}
+            SensorSource::Taskbar { show_titles: false }
         ));
         let out = serde_json::to_string(&cfg).expect("config must serialize");
         assert!(out.contains(r#""taskbar""#), "got: {out}");
+
+        let with_titles: Config = serde_json::from_str(
+            r#"{"panel":{"sections":[{"sensors":[{"name":"T","source":{"type":"taskbar","show_titles":true}}]}]}}"#,
+        )
+        .expect("sensor with titles must parse");
+        assert!(matches!(
+            with_titles.panel.sections[0].sensors[0].source,
+            SensorSource::Taskbar { show_titles: true }
+        ));
     }
 
     /// The layout sensor parses with and without the legacy `"name"`

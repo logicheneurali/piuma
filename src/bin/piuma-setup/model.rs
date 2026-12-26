@@ -647,6 +647,8 @@ pub struct SourceConfig {
     pub format: Option<String>,
     /// `workspace_dots`: number of circles (absent = 10).
     pub count: Option<u32>,
+    /// `taskbar`: show window titles beside the icons (absent = false).
+    pub show_titles: bool,
     /// `command`: minimum seconds between two runs (absent/0 = every
     /// tick); keeps expensive commands off the 1 Hz loop.
     pub interval: Option<u32>,
@@ -1102,6 +1104,11 @@ impl PiumaSetup {
             "workspace_dots" => {
                 if let Some(count) = sensor.source_config.count {
                     map.insert("count".to_string(), JsonValue::Number(count.into()));
+                }
+            }
+            "taskbar" => {
+                if sensor.source_config.show_titles {
+                    map.insert("show_titles".to_string(), JsonValue::Bool(true));
                 }
             }
             // The same `count` field, under the key the bar expects.
@@ -1776,6 +1783,9 @@ impl PiumaSetup {
             }
             if let Some(count) = source.get("count").and_then(|v| v.as_u64()) {
                 sensor.source_config.count = Some(count as u32);
+            }
+            if let Some(show_titles) = source.get("show_titles").and_then(|v| v.as_bool()) {
+                sensor.source_config.show_titles = show_titles;
             }
             if let Some(lines) = source.get("max_lines").and_then(|v| v.as_u64()) {
                 sensor.source_config.count = Some(lines as u32);

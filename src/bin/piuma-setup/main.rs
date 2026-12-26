@@ -14,6 +14,16 @@ use std::fs;
 #[path = "../../config.rs"]
 mod config;
 
+// Compositor detection + feature gating shared with the bar.
+#[allow(dead_code)]
+#[path = "../../compositor.rs"]
+mod compositor;
+
+// Niri IPC client for the monitor output list (shared with the bar).
+#[allow(dead_code)]
+#[path = "../../niri.rs"]
+mod niri;
+
 // Freedesktop autostart listing and the per-app switch (roadmap2 #2):
 // the bar-only runner (spawn/launch) is not this bin's job — the
 // module-wide allow keeps it out of the warning baseline.

@@ -357,20 +357,29 @@ pub(crate) enum TaskbarRow {
     Workspace(u32),
 }
 
-/// Every row, top to bottom, with its label.
-fn taskbar_rows() -> Vec<(TaskbarRow, String)> {
-    crate::window_menu::Action::ALL
+/// Every row, top to bottom, with its label for the given actions.
+fn taskbar_rows_for(actions: &[crate::window_menu::Action]) -> Vec<(TaskbarRow, String)> {
+    actions
         .iter()
         .map(|action| (TaskbarRow::Action(*action), action.label().to_string()))
         .chain((1..=9).map(|n| (TaskbarRow::Workspace(n), n.to_string())))
         .collect()
 }
 
-/// Surface size for the taskbar menu: one `menu_row_h` row per action
-/// and workspace row, width from the widest label — exact, so every row
-/// stays hit-exact.
-pub(crate) fn taskbar_menu_size(font: &Font, font_size: u32) -> (u32, u32) {
-    let rows = taskbar_rows();
+/// Every row on the running compositor (Sticky is Hyprland-only).
+fn taskbar_rows() -> Vec<(TaskbarRow, String)> {
+    taskbar_rows_for(&crate::window_menu::Action::available())
+}
+
+/// Surface size for the taskbar menu with the given actions: one
+/// `menu_row_h` row per action and workspace row, width from the widest
+/// label — exact, so every row stays hit-exact.
+fn taskbar_menu_size_for(
+    font: &Font,
+    font_size: u32,
+    actions: &[crate::window_menu::Action],
+) -> (u32, u32) {
+    let rows = taskbar_rows_for(actions);
     let labels: Vec<String> = rows.iter().map(|(_, label)| label.clone()).collect();
     let text_w = u32::from(text_width::widest(font, font_size, &labels));
     // A couple of px of slack: the shaper and the renderer disagree by a
@@ -380,6 +389,12 @@ pub(crate) fn taskbar_menu_size(font: &Font, font_size: u32) -> (u32, u32) {
         .saturating_mul(menu_row_h(font_size))
         .saturating_add(2 * MENU_PAD);
     (w, h)
+}
+
+/// [`taskbar_menu_size_for`] with the actions the running compositor
+/// supports.
+pub(crate) fn taskbar_menu_size(font: &Font, font_size: u32) -> (u32, u32) {
+    taskbar_menu_size_for(font, font_size, &crate::window_menu::Action::available())
 }
 
 /// The taskbar's window menu: close/float/sticky on top, then workspace
@@ -569,14 +584,30 @@ mod tests {
         assert_eq!(deep - flat, 3 * MENU_INDENT);
     }
     /// The taskbar menu is exactly nine workspace rows (1..9) plus the
-    /// pad layers, and never narrower than a hit-friendly minimum.
+    /// actions and pad layers; without Sticky (Niri) it loses one row,
+    /// and it is never narrower than a hit-friendly minimum.
     #[test]
     fn taskbar_menu_size_prices_nine_workspace_rows() {
+        use crate::window_menu::Action;
         let font = Font::with_name("Noto Sans");
-        let (w, h) = taskbar_menu_size(&font, 14);
-        assert_eq!(h, 12 * menu_row_h(14) + 2 * MENU_PAD, "three actions + nine workspaces");
+        let (w, h) = taskbar_menu_size_for(&font, 14, &Action::ALL);
+        assert_eq!(
+            h,
+            12 * menu_row_h(14) + 2 * MENU_PAD,
+            "three actions + nine workspaces"
+        );
+        let no_sticky = [Action::Close, Action::Float];
+        let (_, h_niri) = taskbar_menu_size_for(&font, 14, &no_sticky);
+        assert_eq!(
+            h_niri,
+            11 * menu_row_h(14) + 2 * MENU_PAD,
+            "two actions + nine workspaces without Sticky"
+        );
+        assert!(h_niri < h);
+        assert_eq!(taskbar_rows_for(&no_sticky).len(), 11);
+        assert_eq!(taskbar_rows_for(&Action::ALL).len(), 12);
         assert!(w >= 48, "the menu keeps a hit-friendly minimum, got {w}");
-        let (w_big, h_big) = taskbar_menu_size(&font, 24);
+        let (w_big, h_big) = taskbar_menu_size_for(&font, 24, &Action::ALL);
         assert!(w_big >= w, "a bigger font never measures narrower");
         assert!(h_big > h, "a bigger font never measures shorter");
     }

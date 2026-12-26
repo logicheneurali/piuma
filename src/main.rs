@@ -22,6 +22,7 @@ mod app_theme;
 mod auth;
 mod autostart;
 mod calendar;
+mod compositor;
 mod config;
 mod corners;
 mod dashboard;
@@ -42,6 +43,7 @@ mod layouts;
 mod logging;
 mod menus;
 mod mpris;
+mod niri;
 mod media_ui;
 mod osd;
 mod output;
@@ -76,6 +78,7 @@ mod tweaks;
 mod video_dim;
 mod volume_ui;
 mod wallpaper_ui;
+mod wifi_menu;
 mod widgets;
 mod window_menu;
 mod windows;
@@ -86,7 +89,7 @@ mod xdg;
 use corners::sync_corners;
 use geometry::{
     corner_radius, floating_radius, panel_anchor, panel_anchor_for, panel_gap, panel_inset,
-    panel_margin, panel_reserved_strip, panel_size, panel_thickness, placement_rect,
+    panel_reserved_strip, panel_thickness, placement_rect,
 };
 use menus::{
     fit_menu_labels, menu_arrow_h, menu_placement, menu_row_h, menu_size_shown,
@@ -233,6 +236,18 @@ pub(crate) enum Message {
     ThemeSelected(Option<String>),
     /// One row of the tweaks menu: flip that block and save it.
     TweakToggled(tweaks::Tweak),
+    /// The Wi-Fi menu's scan answered: generation and the visible networks.
+    WifiMenuScanned(u64, Result<Vec<wifi_menu::Network>, String>),
+    /// A network row was clicked in the Wi-Fi menu (its SSID).
+    WifiNetworkClicked(String),
+    /// Enter in the Wi-Fi password field: activate the selected network.
+    WifiMenuSubmit,
+    /// The Wi-Fi activation finished: generation and outcome.
+    WifiConnectDone(u64, Result<(), String>),
+    /// Wheel over the Wi-Fi list: signed pixel delta-y.
+    WifiMenuScrolled(f32),
+    /// Top/bottom arrow of the Wi-Fi list: one row up/down.
+    WifiMenuArrow(bool),
     /// The dashboard's scrim or ✕ was clicked.
     DashboardClose,
     /// One dashboard control (stateful tile or transport button).
@@ -405,7 +420,18 @@ pub(crate) enum Message {
 /// of readings, tray items and notifications), so the messages need no
 /// panel index; the layouts only change rendering and window placement.
 pub(crate) fn update(app: &mut App, message: Message) -> Command<Message> {
-    update_panel(&mut app.state, message)
+    let command = update_panel(&mut app.state, message);
+    // A reload bumps `cfg_gen`: refresh the layouts the views read from,
+    // as long as the panel count still matches the open surfaces. Adding
+    // or removing panels needs a restart (a toast says so).
+    if app.state.cfg_gen != app.layouts_gen {
+        app.layouts_gen = app.state.cfg_gen;
+        let layouts = config::panel_layouts(&app.state.config);
+        if layouts.len() == app.layouts.len() {
+            app.layouts = layouts;
+        }
+    }
+    command
 }
 
 /// The alpha `key` shows right now, settled entries included: a sensor
@@ -465,8 +491,7 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
             // Hot reload: pick up config file changes (content and, when
             // layout/align differ from what is applied, surface geometry).
             let mut geometry_changed = false;
-            let mut zone_changed = false;
-            let mut margin_changed = false;
+            let mut surface_cmds: Vec<Command<Message>> = Vec::new();
             // Any reload re-anchors/resizes the popup too: the popup style
             // (font/padding) lives in the config without affecting the bar's
             // own geometry, so its reposition rides on this flag.
@@ -513,41 +538,91 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                         &panel.config.panel,
                         panel.palette.as_ref(),
                     );
-                    let size = panel_size(
-                        &panel.config,
-                        unsafe { SCREEN_WIDTH },
-                        panel.first_anchor.as_deref(),
-                    );
-                    let anchor = panel_anchor_for(&panel.config, panel.first_anchor.as_deref());
-                    // The zone the compositor holds: the surface only (it
-                    // adds the margin to it). A gap change rides the
-                    // margin, never a wider zone.
-                    let zone = panel_thickness(&panel.config) as i32;
-                    if size != panel.last_size || anchor != panel.last_anchor {
-                        panel.last_size = size;
-                        panel.last_anchor = anchor;
-                        geometry_changed = true;
-                    }
-                    if zone != panel.last_exclusive_zone {
-                        panel.last_exclusive_zone = zone;
-                        zone_changed = true;
-                    }
-                    // The floating gap rides a margin, not a resize: a
-                    // reload that changes `panel.gap` must move the bar.
-                    let margin = panel_margin(&panel.config, panel.first_anchor.as_deref());
-                    if margin != panel.last_margin {
-                        panel.last_margin = margin;
-                        margin_changed = true;
-                    }
-                    reload_toast = Some(if errors.is_empty() {
-                        "Config reloaded".to_string()
+                    // Geometry for every bar surface: thickness, gap,
+                    // anchor and section-layout changes reach all panels.
+                    // Output and panel-count changes cannot be applied to
+                    // existing layer surfaces: warn that a restart is due.
+                    let layouts = config::panel_layouts(&panel.config);
+                    let count_matches = layouts.len() == panel.bar_surfaces.len();
+                    let mut restart_reason: Option<&'static str> = if count_matches {
+                        None
                     } else {
-                        format!(
+                        Some("panel count changed")
+                    };
+                    let bar_id = BAR_ID.get().copied();
+                    let output_key = |output: Option<&str>| {
+                        output
+                            .map(str::trim)
+                            .filter(|name| !name.is_empty() && *name != "auto")
+                            .map(str::to_string)
+                    };
+                    for (index, surface) in panel.bar_surfaces.iter_mut().enumerate() {
+                        if count_matches {
+                            if let Some(layout) = layouts.get(index) {
+                                if output_key(layout.output.as_deref())
+                                    != output_key(surface.output.as_deref())
+                                {
+                                    restart_reason = Some("panel output changed");
+                                }
+                                surface.anchor = layout.anchor.clone();
+                            }
+                        }
+                        let geometry = geometry::surface_geometry(
+                            &panel.config,
+                            surface.screen.0,
+                            surface.anchor.as_deref(),
+                        );
+                        let layout_changed = geometry.size != surface.size
+                            || geometry.anchor != surface.anchor_flag;
+                        let zone_changed = geometry.zone != surface.zone;
+                        let margin_changed = geometry.margin != surface.margin;
+                        if layout_changed {
+                            surface.size = geometry.size;
+                            surface.anchor_flag = geometry.anchor;
+                            if index == 0 {
+                                geometry_changed = true;
+                            }
+                        }
+                        if zone_changed {
+                            surface.zone = geometry.zone;
+                        }
+                        if margin_changed {
+                            surface.margin = geometry.margin;
+                        }
+                        if let Some(id) = surface.id.or(bar_id) {
+                            if layout_changed {
+                                surface_cmds.push(Command::done(Message::LayoutChange {
+                                    id,
+                                    anchor: surface.anchor_flag,
+                                    size: surface.size,
+                                }));
+                            }
+                            if zone_changed {
+                                surface_cmds.push(Command::done(Message::ExclusiveZoneChange {
+                                    id,
+                                    zone_size: surface.zone,
+                                }));
+                            }
+                            if margin_changed {
+                                surface_cmds.push(Command::done(Message::MarginChange {
+                                    id,
+                                    margin: surface.margin,
+                                }));
+                            }
+                        }
+                    }
+                    if let Some(reason) = restart_reason {
+                        eprintln!("[piuma] restart required: {reason}");
+                    }
+                    reload_toast = Some(match restart_reason {
+                        Some(reason) => format!("Restart Piuma to apply: {reason}"),
+                        None if errors.is_empty() => "Config reloaded".to_string(),
+                        None => format!(
                             "Config: {} ignored value{} — {}",
                             errors.len(),
                             if errors.len() == 1 { "" } else { "s" },
                             errors[0].path
-                        )
+                        ),
                     });
                 }
                 Some(Reload::Failed(reason)) => {
@@ -561,7 +636,7 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
             // (`apply_read` consumes this). The data pass itself runs
             // on a worker — the UI thread never forks a sensor.
             panel.popup_resync |= geometry_changed || config_reloaded;
-            let mut cmds: Vec<Command<Message>> = Vec::new();
+            let mut cmds: Vec<Command<Message>> = surface_cmds;
             if let Some(text) = reload_toast {
                 cmds.push(osd::toast(panel, &text));
             }
@@ -576,36 +651,9 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                     &format!("Autostart failed: {}", failed.join(", ")),
                 ));
             }
-            // With multiple layer surfaces the runtime routes actions by
-            // surface id: target the bar explicitly. Its id is captured on
-            // the first render, which always precedes this Tick (the guard
-            // only covers a theoretical startup race).
+            // Glass: the surfaces were created with the right blur at
+            // startup; a reload that flips the tweak updates them all.
             if let Some(bar_id) = BAR_ID.get().copied() {
-                if geometry_changed {
-                    // Resize/re-anchor the layer surface at runtime; the view
-                    // already uses the new config for content and alignment.
-                    cmds.push(Command::done(Message::LayoutChange {
-                        id: bar_id,
-                        anchor: panel.last_anchor,
-                        size: panel.last_size,
-                    }));
-                }
-                if zone_changed {
-                    // Keep hyprland's reserved space in step with the thickness.
-                    cmds.push(Command::done(Message::ExclusiveZoneChange {
-                        id: bar_id,
-                        zone_size: panel.last_exclusive_zone,
-                    }));
-                }
-                if margin_changed {
-                    // Move the surface to the new floating gap.
-                    cmds.push(Command::done(Message::MarginChange {
-                        id: bar_id,
-                        margin: panel.last_margin,
-                    }));
-                }
-                // Glass: the surfaces were created with the right blur at
-                // startup; a reload that flips the tweak updates them.
                 let glass = panel.config.glass().is_some();
                 if glass != panel.last_glass {
                     panel.last_glass = glass;
@@ -614,10 +662,13 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                     } else {
                         BlurOption::None
                     };
-                    let mut ids = vec![bar_id];
-                    ids.extend(panel.bar_windows.iter().map(|(id, _)| *id));
-                    for id in ids {
-                        cmds.push(Command::done(Message::BlurOptionChange { id, option: option.clone() }));
+                    for surface in &panel.bar_surfaces {
+                        if let Some(id) = surface.id.or(Some(bar_id)) {
+                            cmds.push(Command::done(Message::BlurOptionChange {
+                                id,
+                                option: option.clone(),
+                            }));
+                        }
                     }
                 }
             }
@@ -675,6 +726,7 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
             cmds.push(theme_menu::sync(panel));
             cmds.push(tweaks_menu::sync(panel));
             cmds.push(delay_menu::sync(panel));
+            cmds.push(wifi_menu::sync(panel));
             // A pending delayed shutdown is due: run it now, the same
             // call the menu's Shut down row makes.
             if delay_menu::expired(panel) {
@@ -807,6 +859,30 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                 && matches!(e, Event::Mouse(iced::mouse::Event::ButtonPressed { .. }))
             {
                 return delay_menu::close(panel);
+            }
+            if wifi_menu::is_window(panel, id) {
+                if matches!(e, Event::Mouse(iced::mouse::Event::CursorLeft)) {
+                    return if wifi_menu::close_on_leave(panel) {
+                        wifi_menu::close(panel)
+                    } else {
+                        Command::none()
+                    };
+                }
+                if let Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key,
+                    text,
+                    ..
+                }) = &e
+                {
+                    return wifi_menu::type_key(panel, key, text.as_deref());
+                }
+                return Command::none();
+            }
+            if wifi_menu::settled(panel)
+                && BAR_ID.get().copied() == Some(id)
+                && matches!(e, Event::Mouse(iced::mouse::Event::ButtonPressed { .. }))
+            {
+                return wifi_menu::close(panel);
             }
             if screensaver::is_window(panel, id) {
                 // The card appears on the first real input: until then
@@ -1205,6 +1281,9 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                 Some(config::SensorSource::Tweaks {}) => {
                     return crate::tweaks_menu::open(panel);
                 }
+                Some(config::SensorSource::Wifi {}) => {
+                    return crate::wifi_menu::open(panel);
+                }
                 Some(config::SensorSource::Dashboard {}) => {
                     return crate::dashboard::open(panel);
                 }
@@ -1263,6 +1342,9 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
                         .and_then(|sec| sec.sensors.get(sensor_index))
                         .is_some_and(|s| matches!(s.source, config::SensorSource::Layout {}));
                     if is_layout {
+                        if !compositor::supports(compositor::Feature::Layouts) {
+                            return Command::none();
+                        }
                         let rows = panel
                             .hypr
                             .as_ref()
@@ -1885,6 +1967,12 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
             }
             close
         }
+        Message::WifiMenuScanned(gen, result) => wifi_menu::scanned(panel, gen, result),
+        Message::WifiNetworkClicked(ssid) => wifi_menu::choose(panel, &ssid),
+        Message::WifiMenuSubmit => wifi_menu::submit_password(panel),
+        Message::WifiConnectDone(gen, result) => wifi_menu::connected(panel, gen, result),
+        Message::WifiMenuScrolled(delta) => wifi_menu::scrolled(panel, delta),
+        Message::WifiMenuArrow(up) => wifi_menu::arrow(panel, up),
         Message::TweakToggled(tweak) => {
             // The menu stays open: flipping several tweaks is the point.
             let Some(path) = CONFIG_PATH.get() else {
@@ -1909,7 +1997,18 @@ fn update_panel(panel: &mut Panel, message: Message) -> Command<Message> {
             let close = power_menu::close(panel);
             let command = match action {
                 power_menu::Action::Lock => screensaver::show(panel),
-                power_menu::Action::Logout => spawn("hyprctl", &["dispatch", "exit"]),
+                power_menu::Action::Logout => {
+                    if compositor::detect() == compositor::Compositor::Niri {
+                        std::thread::spawn(|| {
+                            if !niri::quit() {
+                                eprintln!("[piuma] niri: quit failed");
+                            }
+                        });
+                        Command::none()
+                    } else {
+                        spawn("hyprctl", &["dispatch", "exit"])
+                    }
+                }
                 power_menu::Action::Suspend => spawn("systemctl", &["suspend"]),
                 power_menu::Action::Reboot => spawn("systemctl", &["reboot"]),
                 power_menu::Action::Shutdown => spawn("systemctl", &["poweroff"]),

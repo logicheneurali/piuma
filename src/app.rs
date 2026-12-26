@@ -16,7 +16,9 @@ use crate::tweaks;
 use crate::graphs;
 use crate::layouts;
 use crate::hover::HoverGate;
-use crate::geometry::{panel_anchor_for, panel_margin, panel_size, panel_thickness};
+use crate::geometry::{
+    panel_anchor_for, panel_margin, panel_size, panel_thickness, surface_geometry,
+};
 use crate::screensaver;
 use crate::sensor_apply::config_file_state;
 use crate::styles::resolve_styles;
@@ -84,6 +86,7 @@ pub(crate) fn run() -> Result<(), iced_exwlshell::Error> {
     logging::init();
 
     eprintln!("[piuma] Starting …");
+    eprintln!("[piuma] compositor: {:?}", crate::compositor::detect());
 
     // The panel thread's death must end the process: the toolkit panics
     // instead of returning when the compositor cannot be reached
@@ -215,19 +218,13 @@ pub(crate) fn run() -> Result<(), iced_exwlshell::Error> {
                         .unwrap_or_else(config::default_config);
                     let layouts = boot_layouts.clone();
                     let screens = boot_screens.clone();
-                    // Initial geometry (size, anchor, exclusive zone) must
-                    // match what wl_settings applies at startup, so reloads
-                    // only emit LayoutChange/ExclusiveZoneChange on change.
-                    let size =
-                        panel_size(&cfg, screens[0].0, layouts[0].anchor.as_deref());
-                    let anchor = panel_anchor_for(&cfg, layouts[0].anchor.as_deref());
-                    // The compositor adds the layer's margin to the zone
-                    // on its own: the zone is the surface, the gap rides
-                    // the margin. Tracking `thickness + gap` here made a
-                    // runtime gap change emit a zone the compositor then
-                    // stacked on top of the margin (reserved = 2*gap +
-                    // thickness), leaving dead space under the bar.
-                    let zone = panel_thickness(&cfg) as i32;
+                    // Initial geometry (size, anchor, exclusive zone, margin)
+                    // must match what wl_settings applies at startup, so
+                    // reloads only emit LayoutChange/ExclusiveZoneChange/
+                    // MarginChange on change. The zone excludes the gap: the
+                    // compositor adds the margin on top.
+                    let first_geometry =
+                        surface_geometry(&cfg, screens[0].0, layouts[0].anchor.as_deref());
                     let graphs = graphs::History::new(&cfg.panel.sections);
                     // Colour chains resolve once, off the tick (see
                     // `restyle`): the palette starts absent, so the
@@ -250,12 +247,17 @@ pub(crate) fn run() -> Result<(), iced_exwlshell::Error> {
                         hover_gate: HoverGate::default(),
                         last_motion: None,
                         pending_hover: None,
-                        first_anchor: layouts[0].anchor.clone(),
                         last_reload: config_file_state(),
-                        last_size: size,
-                        last_anchor: anchor,
-                        last_exclusive_zone: zone,
-                        last_margin: panel_margin(&cfg, layouts[0].anchor.as_deref()),
+                        bar_surfaces: vec![crate::panel::BarSurface {
+                            id: None,
+                            anchor: layouts[0].anchor.clone(),
+                            output: layouts[0].output.clone(),
+                            screen: screens[0],
+                            size: first_geometry.size,
+                            anchor_flag: first_geometry.anchor,
+                            zone: first_geometry.zone,
+                            margin: first_geometry.margin,
+                        }],
                         last_cursor: None,
                         popup: None,
                         closing: Vec::new(),
@@ -301,12 +303,12 @@ pub(crate) fn run() -> Result<(), iced_exwlshell::Error> {
                         video_dim_rect: None,
                         video_dim_origins: Vec::new(),
                         video_dim_start: None,
-                        bar_windows: Vec::new(),
                         last_glass: cfg.glass().is_some(),
                         power_menu: None,
                         theme_menu: None,
                         tweaks_menu: None,
                         delay_menu: None,
+                        wifi_menu: None,
                         shutdown_at: None,
                         dashboard: None,
                         dash_probe: None,
@@ -330,19 +332,21 @@ pub(crate) fn run() -> Result<(), iced_exwlshell::Error> {
                         layouts,
                         screens,
                         windows: HashMap::new(),
+                        layouts_gen: 0,
                     };
                     // The daemon owns the first window; open one more
                     // layershell per extra panel and remember the mapping.
                     let mut task: Command<Message> = Command::none();
                     for index in 1..app.layouts.len() {
                         let layout = app.layouts[index].clone();
-                        let (width, _) = app.screens[index];
+                        let screen = app.screens[index];
+                        let geometry = surface_geometry(&cfg, screen.0, layout.anchor.as_deref());
                         let (id, open) = Message::layershell_open(NewLayerShellSettings {
-                            size: panel_size(&cfg, width, layout.anchor.as_deref()),
+                            size: geometry.size,
                             layer: Layer::Top,
-                            anchor: panel_anchor_for(&cfg, layout.anchor.as_deref()),
-                            exclusive_zone: Some(panel_thickness(&cfg) as i32),
-                            margin: Some(panel_margin(&cfg, layout.anchor.as_deref())),
+                            anchor: geometry.anchor,
+                            exclusive_zone: Some(geometry.zone),
+                            margin: Some(geometry.margin),
                             keyboard_interactivity: KeyboardInteractivity::None,
                             output_option: layout_output_option(&layout),
                             events_transparent: false,
@@ -350,7 +354,16 @@ pub(crate) fn run() -> Result<(), iced_exwlshell::Error> {
                             blur_option: glass_blur(&cfg),
                         });
                         app.windows.insert(id, index);
-                        app.state.bar_windows.push((id, layout.anchor));
+                        app.state.bar_surfaces.push(crate::panel::BarSurface {
+                            id: Some(id),
+                            anchor: layout.anchor.clone(),
+                            output: layout.output.clone(),
+                            screen,
+                            size: geometry.size,
+                            anchor_flag: geometry.anchor,
+                            zone: geometry.zone,
+                            margin: geometry.margin,
+                        });
                         task = Command::batch([task, open]);
                     }
                     (app, task)

@@ -788,6 +788,7 @@ fn update_inner(state: &mut PiumaSetup, message: Message) -> Task<Message> {
                         "env_var" => sensor.source_config.env_var = if value.is_empty() { None } else { Some(value) },
                         "text" => sensor.source_config.static_text = if value.is_empty() { None } else { Some(value) },
                         "count" => sensor.source_config.count = value.parse::<u32>().ok(),
+                        "show_titles" => sensor.source_config.show_titles = value == "true",
                         "interval" => {
                             sensor.source_config.interval = value
                                 .trim()
@@ -1011,10 +1012,13 @@ fn update_inner(state: &mut PiumaSetup, message: Message) -> Task<Message> {
             return restart_piuma(state);
         }
         Message::PiumaReloaded(result) => match result {
-            Ok(()) => state.set_status(
-                "Piuma restarted with the saved configuration".to_string(),
-                false,
-            ),
+            Ok(()) => {
+                state.restart_warning = None;
+                state.set_status(
+                    "Piuma restarted with the saved configuration".to_string(),
+                    false,
+                );
+            }
             Err(e) => state.set_status(format!("Reload failed: {e}"), true),
         },
         Message::SaveAs => {

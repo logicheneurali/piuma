@@ -218,22 +218,10 @@ pub(crate) struct Panel {
     /// State (mtime, len) of the last config read attempt: unchanged files
     /// are skipped on the next tick instead of being re-read and parsed.
     pub(crate) last_reload: Option<(SystemTime, u64)>,
-    /// The first panel's own anchor (`panels[0].anchor`, or the legacy
-    /// `panel.anchor`): the tick recomputes that panel's geometry and
-    /// orientation from it.
-    pub(crate) first_anchor: Option<String>,
-    /// Geometry currently applied to the layer surface; compared after a
-    /// reload to decide whether a runtime `LayoutChange` is needed.
-    pub(crate) last_size: LayerSize,
-    pub(crate) last_anchor: Anchor,
-    /// Exclusive zone the compositor holds: the panel thickness. The
-    /// floating gap rides the layer margin, which the compositor adds on
-    /// top — so this must never include the gap, or a runtime gap change
-    /// would reserve the gap twice.
-    pub(crate) last_exclusive_zone: i32,
-    /// Layer margin currently applied (the floating gap on the anchored
-    /// edge); re-sent when it changes.
-    pub(crate) last_margin: Margin,
+    /// Applied geometry of every bar surface (first panel first), with
+    /// the layout anchor and output screen width it belongs to: reloads
+    /// compare and update each surface's layer-shell properties.
+    pub(crate) bar_surfaces: Vec<BarSurface>,
     /// Last known cursor position, window-relative: feeds the screen-coordinate
     /// hints of tray activation (see `tray::hint_point`).
     pub(crate) last_cursor: Option<(f32, f32)>,
@@ -367,10 +355,6 @@ pub(crate) struct Panel {
     pub(crate) video_dim_origins: Vec<(String, i32, i32)>,
     /// When the dim opened: the fade clock.
     pub(crate) video_dim_start: Option<Instant>,
-    /// The extra bar surfaces (panel 2 and later) with their own anchor:
-    /// the same window→layout mapping the daemon keeps, reachable from
-    /// the tick.
-    pub(crate) bar_windows: Vec<(iced::window::Id, Option<String>)>,
     /// Whether the glass tweak was applied to the surfaces: a reload
     /// toggles `BlurOptionChange` only on a real change.
     pub(crate) last_glass: bool,
@@ -383,6 +367,9 @@ pub(crate) struct Panel {
     pub(crate) tweaks_menu: Option<(iced::window::Id, Instant)>,
     /// The open "shut down in…" picker surface and its auto-close deadline.
     pub(crate) delay_menu: Option<(iced::window::Id, Instant)>,
+    /// The open Wi-Fi network picker (list, password prompt or connection
+    /// in flight), `None` while hidden.
+    pub(crate) wifi_menu: Option<crate::wifi_menu::WifiMenu>,
     /// When the pending delayed shutdown is due (wall clock), `None` = none.
     pub(crate) shutdown_at: Option<SystemTime>,
     /// The open dashboard overlay, `None` while closed.
@@ -429,6 +416,39 @@ pub(crate) struct Panel {
     pub(crate) layout_state: layouts::LayoutState,
 }
 
+/// Applied layer-shell geometry of one bar surface.
+#[derive(Clone)]
+pub(crate) struct BarSurface {
+    /// Window id; `None` for the first panel until `BAR_ID` is captured
+    /// on its first render.
+    pub(crate) id: Option<iced::window::Id>,
+    /// Layout anchor (`PanelLayout.anchor`) the surface currently follows.
+    pub(crate) anchor: Option<String>,
+    /// Output normalized (`None` = auto) applied at creation: layer-shell
+    /// cannot move a surface to another output, so a change needs restart.
+    pub(crate) output: Option<String>,
+    /// Screen size used for the surface's geometry.
+    pub(crate) screen: (u32, u32),
+    pub(crate) size: LayerSize,
+    pub(crate) anchor_flag: Anchor,
+    /// Exclusive zone the compositor holds: the panel thickness.
+    pub(crate) zone: i32,
+    /// Layer margin currently applied (the floating gap on the anchored
+    /// edge).
+    pub(crate) margin: Margin,
+}
+
+impl Panel {
+    /// Anchor currently applied to the first bar surface (tray/cursor
+    /// origin math).
+    pub(crate) fn first_anchor(&self) -> Anchor {
+        self.bar_surfaces
+            .first()
+            .map(|surface| surface.anchor_flag)
+            .unwrap_or(Anchor::Top)
+    }
+}
+
 /// The runtime root: one shared `Panel` state (sections, readings, tray,
 /// notifications) and one window per configured layout. The layouts only
 /// choose output/placement and which named sections each window draws;
@@ -441,6 +461,8 @@ pub(crate) struct App {
     /// Layershell window → layout index. The initial window (created by
     /// the daemon) is not in the map and defaults to layout 0.
     pub(crate) windows: HashMap<iced::window::Id, usize>,
+    /// Config generation whose layouts are applied in `layouts`.
+    pub(crate) layouts_gen: u64,
 }
 
 /// One open tray menu: which item it belongs to (the item's bus + path

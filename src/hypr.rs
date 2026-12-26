@@ -1,9 +1,9 @@
-//! One Hyprland read per tick, shared by every sensor that asks the
-//! compositor: `clients -j` feeds the taskbar slots and the window
-//! title (its focused row), the workspace document feeds the buttons
-//! and the text sensor. Before this module each sensor forked and
-//! parsed its own copy — five forks for three facts, with the same
-//! JSON parsed twice in the same second.
+//! One compositor read per tick, shared by every sensor that asks it:
+//! Hyprland's `clients`/`workspaces`/`activeworkspace` documents or
+//! Niri's `Windows`/`Workspaces` IPC replies feed the taskbar slots, the
+//! window title, the workspace buttons and the workspace text. Before
+//! this module each sensor forked and parsed its own copy — five forks
+//! for three facts, with the same JSON parsed twice in the same second.
 
 use crate::windows;
 
@@ -45,8 +45,12 @@ impl Snapshot {
 }
 
 /// Fetch every document once — three forks instead of one per sensor —
-/// and parse each of them here, once.
+/// and parse each of them here, once. On Niri the same snapshot comes
+/// from the IPC `Workspaces`/`Windows` replies instead.
 pub fn snapshot() -> Snapshot {
+    if crate::compositor::detect() == crate::compositor::Compositor::Niri {
+        return niri_snapshot();
+    }
     Snapshot {
         clients: fetch("clients").map(|json| {
             let mut rows = windows::parse_clients(&json);
@@ -55,6 +59,37 @@ pub fn snapshot() -> Snapshot {
         }),
         workspaces: fetch("workspaces").and_then(|json| parse_workspaces(&json)),
         active_workspace: fetch("activeworkspace").and_then(|json| parse_active(&json)),
+    }
+}
+
+/// Niri's snapshot from `Workspaces` + `Windows`: unnamed workspaces
+/// show their index, windows map through [`windows::from_niri`], and the
+/// focused workspace (falling back to the active one) is the active name.
+fn niri_snapshot() -> Snapshot {
+    let workspaces = crate::niri::workspaces();
+    let clients = crate::niri::windows().map(|list| {
+        let mut rows = windows::from_niri(&list, workspaces.as_deref().unwrap_or(&[]));
+        windows::sort_rows(&mut rows);
+        rows
+    });
+    let active_workspace = workspaces.as_ref().and_then(|list| {
+        list.iter()
+            .find(|ws| ws.is_focused)
+            .or_else(|| list.iter().find(|ws| ws.is_active))
+            .map(crate::niri::Workspace::display_name)
+    });
+    let workspaces = workspaces.map(|list| {
+        list.into_iter()
+            .map(|ws| Workspace {
+                id: i64::try_from(ws.id).unwrap_or(i64::MAX),
+                name: ws.display_name(),
+            })
+            .collect()
+    });
+    Snapshot {
+        clients,
+        workspaces,
+        active_workspace,
     }
 }
 
@@ -71,6 +106,9 @@ pub(crate) fn fresh_clients() -> Option<Vec<windows::WinRow>> {
 /// compositor cannot answer — the caller treats it as "not fullscreen",
 /// an unreachable compositor must not disable the feature silently.
 pub fn active_is_fullscreen() -> Option<bool> {
+    if !crate::compositor::supports(crate::compositor::Feature::FullscreenCheck) {
+        return None;
+    }
     let json = fetch("activewindow")?;
     parse_fullscreen(&json)
 }

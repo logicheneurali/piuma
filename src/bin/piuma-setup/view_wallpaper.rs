@@ -407,20 +407,25 @@ pub(crate) fn wallpaper_settings(state: &PiumaSetup) -> Element<'_, Message> {
         );
     }
 
-    if let Some(disabled) = state.hypr_wallpaper_disabled {
-        content = content.push(
-            toggler(disabled)
-                .label("Disable Hyprland wallpaper/logo (8K, saves memory)")
-                .on_toggle(Message::HyprWallpaperToggled),
-        );
-        content = content.push(
-            text("Applies immediately with hyprctl reload; edits only the wallpaper/logo options in the Hyprland config.")
-                .size(BODY),
-        );
-    } else {
-        content = content.push(
-            text("Hyprland config not found (hyprland.lua / hyprland.conf).").size(BODY),
-        );
+    if state
+        .compositor
+        .supports(crate::compositor::Feature::HyprlandWallpaper)
+    {
+        if let Some(disabled) = state.hypr_wallpaper_disabled {
+            content = content.push(
+                toggler(disabled)
+                    .label("Disable Hyprland wallpaper/logo (8K, saves memory)")
+                    .on_toggle(Message::HyprWallpaperToggled),
+            );
+            content = content.push(
+                text("Applies immediately with hyprctl reload; edits only the wallpaper/logo options in the Hyprland config.")
+                    .size(BODY),
+            );
+        } else {
+            content = content.push(
+                text("Hyprland config not found (hyprland.lua / hyprland.conf).").size(BODY),
+            );
+        }
     }
 
     card(pal, content).into()

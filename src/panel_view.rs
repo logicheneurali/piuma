@@ -10,6 +10,7 @@ use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, Path, Stroke}
 use iced::{Alignment, Background, Border, Color, Element, Length, Point, Radians, Size};
 use iced::widget::container::Style as ContainerStyle;
 
+use crate::compositor::{self, Feature};
 use crate::corners::corners_view;
 use crate::dashboard;
 use crate::panel::ValueDisplay;
@@ -21,7 +22,7 @@ use crate::hover::sensor_box_id;
 use crate::popup_calendar::calendar_popup_view;
 use crate::popup_graph::graph_popup_view;
 use crate::popup_notifications::{notif_list_view, popup_view};
-use crate::text_util::{panel_font, value_font};
+use crate::text_util::{bar_text, panel_font, value_font};
 use crate::tooltip::tooltip_window_view;
 use crate::wallpaper_ui::wallpaper_view;
 use crate::{
@@ -29,7 +30,7 @@ use crate::{
     floating_radius, panel_anchor_for, panel_gap, panel_thickness, popup_anim, power_menu,
     screensaver, styled_box,
     sensors, taskbar_menu_view, text_width, theme_menu, tray, tray_menu_view, tweaks_menu, video_dim,
-    volume_ui, window_menu,
+    volume_ui, wifi_menu, window_menu,
     windows, workspace,
     Message, Panel, SectionData, App, DEFAULT_FONT_SIZE,
     SCREEN_HEIGHT, SCREEN_WIDTH, SENSOR_SPACING,
@@ -136,6 +137,9 @@ fn side_window_view<'a>(
     }
     if tweaks_menu::is_window(panel, window) {
         return Some(tweaks_menu::view(panel));
+    }
+    if wifi_menu::is_window(panel, window) {
+        return Some(wifi_menu::view(panel));
     }
     if dashboard::is_window(panel, window) {
         return Some(dashboard_view::view(panel));
@@ -279,6 +283,32 @@ fn bar_view<'a>(
         // notifications bell always shows (its counter is empty until the
         // next delivery).
         let sensor_widgets: Vec<Element<'a, Message>> = section.sensors.iter().enumerate().filter_map(|(sensor_idx, s)| {
+            // Sensors the running compositor cannot back (keyboard/layout
+            // on Niri in this phase) hide instead of an empty "N/A" box.
+            let unsupported = panel
+                .config
+                .panel
+                .sections
+                .get(section_idx)
+                .and_then(|sec| sec.sensors.get(sensor_idx))
+                .is_some_and(|cfg_s| match &cfg_s.source {
+                    config::SensorSource::Window {}
+                    | config::SensorSource::Workspace {}
+                    | config::SensorSource::WorkspaceDots { .. }
+                    | config::SensorSource::Taskbar { .. } => {
+                        !compositor::supports(Feature::CompositorState)
+                    }
+                    config::SensorSource::Keyboard {} => {
+                        !compositor::supports(Feature::Keyboard)
+                    }
+                    config::SensorSource::Layout { .. } => {
+                        !compositor::supports(Feature::Layouts)
+                    }
+                    _ => false,
+                });
+            if unsupported {
+                return None;
+            }
             if s.tray.as_ref().is_some_and(|icons| icons.is_empty()) {
                 return None;
             }
@@ -364,13 +394,15 @@ fn bar_view<'a>(
             let value_color = effect_progress
                 .map(|t| effects::fade(text_color, t))
                 .unwrap_or(text_color);
-            let line_height =
-                iced::widget::text::LineHeight::Absolute(bar_line_height(font_size).into());
-            let value_text = text(&s.value)
-                .color(value_color)
-                .size(font_size)
-                .font(value_font_obj)
-                .line_height(line_height);
+            let value_text = bar_text(
+                text(&s.value)
+                    .color(value_color)
+                    .size(font_size)
+                    .font(value_font_obj),
+                value_font_obj,
+                font_size,
+                bar_line_height(font_size),
+            );
             let effect_value = s.effect
                 && matches!(value_effect, effects::UNDERLINE | effects::SHEEN);
             let value_width = if effect_value {
@@ -388,7 +420,7 @@ fn bar_view<'a>(
                 && value_effect == effects::UNDERLINE
             {
                 effects::underline(
-                    value_text.into(),
+                    value_text,
                     value_width,
                     bar_line_height(font_size),
                     text_color,
@@ -396,14 +428,14 @@ fn bar_view<'a>(
                 )
             } else if effect_value && value_effect == effects::SHEEN {
                 effects::sheen(
-                    value_text.into(),
+                    value_text,
                     value_width,
                     bar_line_height(font_size),
                     text_color,
                     effect_progress,
                 )
             } else {
-                value_text.into()
+                value_text
             };
             let value_widget: Element<'a, Message> = match s.fixed_width {
                 Some(width) => container(value_element)
@@ -532,24 +564,35 @@ fn bar_view<'a>(
                 }
                 row.push(ws_row).into()
             } else if let Some(slots) = &s.taskbar {
-                // One icon per open window: the slots own their mouse
+                // One slot per open window: the slots own their mouse
                 // handling like tray icons (left focuses, middle closes,
                 // right opens the move menu); their fills and tooltip
                 // come from the sensor's own colours — the active
                 // window keeps the sensor's background, the hovered
                 // slot wins over it.
                 let active_bg = s.bg_color.or(Some(section_bg));
+                let show_titles = panel
+                    .config
+                    .panel
+                    .sections
+                    .get(section_idx)
+                    .and_then(|section| section.sensors.get(sensor_idx))
+                    .is_some_and(|sensor| {
+                        matches!(
+                            sensor.source,
+                            config::SensorSource::Taskbar { show_titles: true }
+                        )
+                    });
                 let row_style = windows::RowStyle {
                     radius: s.border_radius,
                     hover_bg: s.bg_color_hover.or(active_bg),
                     active_bg,
+                    text_color,
+                    font: font_obj,
+                    font_size,
+                    show_titles,
                 };
-                let per_line = icons::icons_per_line(
-                    icon_room,
-                    windows::slot_width(),
-                    u32::from(windows::ROW_GAP),
-                );
-                windows::row(slots, panel.taskbar_hover.as_deref(), &row_style, per_line)
+                windows::row(slots, panel.taskbar_hover.as_deref(), &row_style, icon_room)
             } else if is_volume_meter {
                 // Graphical volume meter: speaker, optional name and the
                 // click/drag bar. The percentage is added only while the
@@ -559,12 +602,15 @@ fn bar_view<'a>(
                     row = row.push(icons::widget(path, s.icon_size as f32));
                 }
                 if !s.name.is_empty() {
-                    row = row.push(
+                    row = row.push(bar_text(
                         text(&s.name)
                             .color(text_color)
                             .size(font_size)
                             .font(font_obj),
-                    );
+                        font_obj,
+                        font_size,
+                        font_size as f32 * 1.3,
+                    ));
                 }
                 row = row.push(volume_ui::bar(
                     section_idx,
@@ -635,11 +681,15 @@ fn bar_view<'a>(
                         row = row.push(value_with_grid);
                     }
                 } else {
-                    let name_text = text(&s.name)
-                        .color(text_color)
-                        .size(font_size)
-                        .font(font_obj)
-                        .line_height(line_height);
+                    let name_text = bar_text(
+                        text(&s.name)
+                            .color(text_color)
+                            .size(font_size)
+                            .font(font_obj),
+                        font_obj,
+                        font_size,
+                        bar_line_height(font_size),
+                    );
                     if vertical {
                         let mut col = Column::new().push(name_text);
                         if show_value {
@@ -663,13 +713,15 @@ fn bar_view<'a>(
 
             let content: Element<'a, Message> = if has_desc {
                 let desc_size = font_size.saturating_sub(2);
-                let desc_widget = text(desc)
-                    .color(Color::from_rgba(0.5, 0.5, 0.5, 0.7))
-                    .size(desc_size)
-                    .font(font_obj)
-                    .line_height(iced::widget::text::LineHeight::Absolute(
-                        bar_line_height(desc_size).into(),
-                    ));
+                let desc_widget = bar_text(
+                    text(desc)
+                        .color(Color::from_rgba(0.5, 0.5, 0.5, 0.7))
+                        .size(desc_size)
+                        .font(font_obj),
+                    font_obj,
+                    desc_size,
+                    bar_line_height(desc_size),
+                );
                 Column::new().push(main).push(desc_widget).into()
             } else {
                 main
@@ -769,15 +821,15 @@ fn bar_view<'a>(
         // over-tall child is not centred by `align_y` (it lands at the
         // start instead), which dropped the label ~2px below the sensors.
         let title_box = || {
-            container(
+            container(bar_text(
                 text(section.name.clone())
                     .color(title_color)
                     .size(title_size)
-                    .font(font_obj)
-                    .line_height(iced::widget::text::LineHeight::Absolute(
-                        bar_line_height(title_size).into(),
-                    )),
-            )
+                    .font(font_obj),
+                font_obj,
+                title_size,
+                bar_line_height(title_size),
+            ))
             .align_x(Alignment::Center)
         };
         let title_el: Element<'a, Message> = title_box().padding(content_pad).into();

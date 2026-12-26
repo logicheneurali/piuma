@@ -6,7 +6,9 @@ use crate::{
 };
 use crate::app::setup_binary_path;
 use crate::hover::{HoverGate, HOVER_MOTION_GRACE};
-use crate::output::{focused_output_in, monitor_names_json, screen_size_in, start_mode_for};
+use crate::output::{
+    focused_output_in, monitor_names_json, niri_size_from, screen_size_in, start_mode_for,
+};
 use iced_exwlshell::settings::StartMode;
 use std::time::Instant;
 
@@ -175,6 +177,45 @@ fn icon_gate_runs_only_with_a_sensor_icon() {
 
 
 
+
+/// Niri outputs carry logical sizes already: the selection mirrors the
+/// Hyprland fallbacks (named, then focused, then first mapped) without
+/// dividing by scale, and disabled outputs (no logical rect) are skipped.
+#[test]
+fn niri_screen_size_uses_logical_pixels() {
+    use crate::niri::{Logical, Output};
+    let output = |name: &str, x: i32, width: u32, height: u32| Output {
+        name: name.to_string(),
+        logical: Some(Logical { x, y: 0, width, height }),
+    };
+    let outputs = vec![
+        Output { name: "DP-1".to_string(), logical: None },
+        output("HDMI-A-1", 0, 1920, 1080),
+        output("eDP-1", 1920, 2560, 1600),
+    ];
+    let focused = output("HDMI-A-1", 0, 1920, 1080);
+    assert_eq!(
+        niri_size_from(&outputs, Some(&focused), Some("eDP-1")),
+        Some((2560, 1600)),
+        "named output keeps its logical size (no scale division)"
+    );
+    assert_eq!(
+        niri_size_from(&outputs, Some(&focused), Some("auto")),
+        Some((1920, 1080))
+    );
+    assert_eq!(
+        niri_size_from(&outputs, Some(&focused), None),
+        Some((1920, 1080))
+    );
+    assert_eq!(
+        niri_size_from(&outputs, Some(&focused), Some("missing")),
+        Some((1920, 1080)),
+        "a missing output falls back to the focused one"
+    );
+    let no_focus = vec![Output { name: "DP-1".to_string(), logical: None }, output("eDP-1", 0, 1280, 800)];
+    assert_eq!(niri_size_from(&no_focus, None, None), Some((1280, 800)));
+    assert_eq!(niri_size_from(&[], None, None), None);
+}
 
 /// Roadmap2 #1: the monitor list is the `name` field of every entry
 /// of `hyprctl monitors -j`; junk or empty input yields no outputs

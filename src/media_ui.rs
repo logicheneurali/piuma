@@ -3,7 +3,7 @@
 //! cannot perform is drawn at half alpha (its click is a no-op in
 //! `mpris`, which checks the same capability).
 
-use iced::widget::{button, container, text, Button, Row};
+use iced::widget::{button, text, Button, Row};
 use iced::{Background, Border, Color, Element, Font};
 
 use crate::mpris::{self, MediaState};
@@ -22,7 +22,7 @@ pub(crate) fn row<'a>(
         "⏵"
     };
     let size = font_size.saturating_add(1);
-    Row::new()
+    let controls = Row::new()
         .spacing(2)
         .align_y(iced::Alignment::Center)
         .push(transport(
@@ -48,23 +48,21 @@ pub(crate) fn row<'a>(
             font,
             size,
             color,
+        ));
+    Row::new()
+        // Same gap as the other sensor rows between their parts.
+        .spacing(6)
+        .align_y(iced::Alignment::Center)
+        .push(controls)
+        .push(crate::text_util::bar_text(
+            text(mpris::media_label(media))
+                .size(font_size)
+                .font(font)
+                .color(color),
+            font,
+            font_size,
+            font_size as f32 * 1.3,
         ))
-        .push(
-            // The Nerd Font transport glyphs are drawn centred in their
-            // cell, while the label's caps ride above the baseline: a
-            // pixel of top padding puts the two on the same optical
-            // centre instead of leaving the text visibly high.
-            container(
-                text(mpris::media_label(media))
-                    .size(font_size)
-                    .font(font)
-                    .color(color),
-            )
-            .padding(iced::Padding {
-                top: 2.0,
-                ..iced::Padding::ZERO
-            }),
-        )
         .into()
 }
 
@@ -80,12 +78,15 @@ fn transport<'a>(
     color: Color,
 ) -> Button<'a, Message> {
     let alpha = if enabled { 1.0 } else { 0.5 };
-    button(
+    button(crate::text_util::bar_text(
         text(glyph)
             .size(size)
             .font(font)
             .color(Color { a: alpha, ..color }),
-    )
+        font,
+        size,
+        size as f32 * 1.3,
+    ))
     .on_press(message)
     .padding([1, 4])
     .style(move |_theme: &iced::Theme, status: button::Status| button::Style {

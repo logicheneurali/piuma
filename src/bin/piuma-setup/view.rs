@@ -258,6 +258,13 @@ fn footer(state: &PiumaSetup) -> Element<'_, Message> {
             .style(button::text),
         );
     }
+    if let Some(reason) = &state.restart_warning {
+        info = info.push(
+            text(format!("⚠ Restart Piuma needed: {reason}"))
+                .size(10)
+                .style(error_text_style),
+        );
+    }
     info = info.push(status_bar(state));
 
     let bar = Row::new()
@@ -337,7 +344,7 @@ fn action_buttons(pal: Palette) -> Element<'static, Message> {
             .padding(10)
             .style(move |t, s| btn_secondary(pal, t, s))
             .into(),
-        "Ctrl+R — needed after adding or removing panels",
+        "Ctrl+R — needed after panel count or output changes",
     );
     let load_btn = hint(
         pal,

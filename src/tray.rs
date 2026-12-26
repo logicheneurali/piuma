@@ -1178,10 +1178,11 @@ pub fn row<'a>(icons: &'a [TrayIcon], per_line: u16) -> Element<'a, Message> {
 /// The bar surface's corner inside the output (the bar sits at its
 /// anchor): lifts window-relative coordinates to output space.
 pub fn bar_origin(panel: &crate::Panel) -> (i32, i32) {
+    let anchor = panel.first_anchor();
     bar_origin_for(
-        panel.last_anchor,
+        anchor,
         crate::panel_thickness(&panel.config) as i32,
-        crate::panel_inset(&panel.config, panel.last_anchor),
+        crate::panel_inset(&panel.config, anchor),
         unsafe { crate::SCREEN_WIDTH } as i32,
         unsafe { crate::SCREEN_HEIGHT } as i32,
     )
@@ -1230,6 +1231,9 @@ pub fn cursor_output_point(panel: &crate::Panel) -> Option<(i32, i32)> {
 
 /// The cursor's global logical position (`hyprctl cursorpos -j`).
 pub fn global_cursor() -> Option<(i32, i32)> {
+    if !crate::compositor::supports(crate::compositor::Feature::CursorPos) {
+        return None;
+    }
     let out = std::process::Command::new("hyprctl")
         .args(["cursorpos", "-j"])
         .output()

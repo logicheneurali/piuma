@@ -403,7 +403,7 @@ pub fn run(source: &SensorSource, hypr: Option<&crate::hypr::Snapshot>) -> Read 
         SensorSource::Notifications {} => plain(notifications::badge_value()),
         // Taskbar icons carry no text: the slots come from
         // `windows::task_icons()`, built per tick in `update`.
-        SensorSource::Taskbar {} => plain(String::new()),
+        SensorSource::Taskbar { .. } => plain(String::new()),
         // A layout sensor's text is the engine's state (armed/applied/
         // just saved): computed in `apply_read` from the same snapshot,
         // where the panel's state lives.
@@ -430,19 +430,20 @@ pub struct Reads {
 /// every Hyprland-backed source shares and then each sensor in turn —
 /// but duplicated sensors share one run (see the cache below).
 pub fn read_all(sources: &[SensorSource], want_hypr: bool, want_dashboard: bool) -> Reads {
-    let needs_hypr = want_hypr
-        || sources.iter().any(|s| {
-            matches!(
-                s,
-                SensorSource::Window {}
-                    | SensorSource::Workspace {}
-                    | SensorSource::WorkspaceDots { .. }
-                    | SensorSource::Taskbar {}
-                    // The layout engine matches and saves against the same
-                    // snapshot `apply_read` receives.
-                    | SensorSource::Layout { .. }
-            )
-        });
+    let needs_hypr = crate::compositor::supports(crate::compositor::Feature::CompositorState)
+        && (want_hypr
+            || sources.iter().any(|s| {
+                matches!(
+                    s,
+                    SensorSource::Window {}
+                        | SensorSource::Workspace {}
+                        | SensorSource::WorkspaceDots { .. }
+                        | SensorSource::Taskbar { .. }
+                        // The layout engine matches and saves against the same
+                        // snapshot `apply_read` receives.
+                        | SensorSource::Layout { .. }
+                )
+            }));
     let hypr = needs_hypr.then(crate::hypr::snapshot);
     // One run per DISTINCT source per pass: two `df` disk sensors, two
     // `date` clocks and the like showed the same numbers when each

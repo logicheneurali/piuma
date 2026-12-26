@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crate::autostart;
+use crate::compositor::Compositor;
 use crate::config;
 use crate::controls;
 use crate::icons;
@@ -424,6 +425,9 @@ impl Tab {
 }
 
 pub struct PiumaSetup {
+    /// Compositor the bar runs on: Hyprland-only features are disabled
+    /// (and shown unavailable) on Niri; their config is kept untouched.
+    pub(crate) compositor: Compositor,
     pub(crate) config: PiumaConfig,
     /// Sidebar tab currently shown (roadmap N4): only its card renders.
     pub(crate) active_tab: Tab,
@@ -478,6 +482,9 @@ pub struct PiumaSetup {
     /// Window the window manager asked to close, while the unsaved-
     /// changes dialog is up.
     pub(crate) pending_close: Option<iced::window::Id>,
+    /// Why the running bar needs a restart after the last save (`panel
+    /// count` or `panel output` changed); cleared once Piuma restarts.
+    pub(crate) restart_warning: Option<String>,
     /// Sections-tab filter: empty = every card, otherwise sections and
     /// sensors matching by name/description/source.
     pub(crate) section_filter: String,
@@ -497,6 +504,7 @@ impl PiumaSetup {
     /// present so the user starts from the real configuration, not from defaults.
     pub(crate) fn new() -> Self {
         let mut state = PiumaSetup {
+            compositor: crate::compositor::detect(),
             config: PiumaConfig::default(),
             active_tab: Tab::Panel,
             status_message: None,
@@ -519,6 +527,7 @@ impl PiumaSetup {
             layouts: Vec::new(),
             active_theme: themes::active(),
             pending_close: None,
+            restart_warning: None,
             section_filter: String::new(),
             document_loaded: false,
             undo: Vec::new(),
@@ -891,17 +900,23 @@ impl PiumaSetup {
     /// Saves to `name` and reports the outcome in the status bar, returning
     /// it so callers can react (e.g. keep a confirmation modal open on error).
     pub(crate) fn save_reporting(&mut self, name: &str) -> Result<(), String> {
-        let panels_before = panels_of(&self.snapshot);
+        let previous = self.snapshot.clone();
         let outcome = self.save_config(name);
         match &outcome {
             Ok(()) => {
-                // The bar creates one layer surface per panel at boot: a
-                // changed `panels` array only applies at the next start,
-                // so point at the footer's Reload button.
-                if panels_before != panels_of(&self.snapshot) {
+                // Only a changed panel count or output needs a restart:
+                // layer surfaces cannot be created/removed or moved to
+                // another output at runtime. Everything else hot-reloads.
+                // Once raised, the warning stays until the bar restarts:
+                // a later live-only save does not prove the bar restarted.
+                if let Some(reason) = restart_reason(&previous, &self.snapshot) {
+                    self.restart_warning = Some(reason);
+                }
+                if let Some(reason) = &self.restart_warning {
                     self.set_status(
-                        "Configuration saved — click Reload Piuma to apply the new panel(s)"
-                            .to_string(),
+                        format!(
+                            "Configuration saved — click Restart Piuma to apply the {reason}"
+                        ),
                         false,
                     );
                 } else {
@@ -994,10 +1009,50 @@ impl PiumaSetup {
 
 }
 
-/// The root `panels` value of a serialized config: the only part a
-/// running bar cannot hot-reload (surfaces are created at boot).
-pub(crate) fn panels_of(json: &str) -> Option<serde_json::Value> {
-    serde_json::from_str::<serde_json::Value>(json)
-        .ok()
-        .and_then(|value| value.get("panels").cloned())
+/// One output per configured panel from a serialized config, normalized
+/// (`auto`/empty = pointed/focused output).
+fn panel_outputs(json: &str) -> Option<Vec<Option<String>>> {
+    let value: serde_json::Value = serde_json::from_str(json).ok()?;
+    let panel = value.get("panel")?;
+    let normalize = |output: Option<&str>| {
+        output
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && *name != "auto")
+            .map(str::to_string)
+    };
+    let root_output = normalize(panel.get("output").and_then(|v| v.as_str()));
+    if let Some(entries) = value
+        .get("panels")
+        .and_then(|v| v.as_array())
+        .filter(|entries| !entries.is_empty())
+    {
+        let mut outputs = Vec::with_capacity(entries.len());
+        for (index, entry) in entries.iter().enumerate() {
+            let output = normalize(entry.get("output").and_then(|v| v.as_str()));
+            outputs.push(if index == 0 {
+                output.or_else(|| root_output.clone())
+            } else {
+                output
+            });
+        }
+        Some(outputs)
+    } else {
+        Some(vec![root_output])
+    }
+}
+
+/// Why the running bar needs a restart between two saved configs:
+/// only a changed panel count or output cannot be applied to the
+/// existing layer surfaces. Everything else (anchor, align, sections,
+/// thickness, gap, section layout, ...) hot-reloads.
+pub(crate) fn restart_reason(old_json: &str, new_json: &str) -> Option<String> {
+    let old = panel_outputs(old_json)?;
+    let new = panel_outputs(new_json)?;
+    if old.len() != new.len() {
+        return Some("panel count change".to_string());
+    }
+    if old != new {
+        return Some("panel output change".to_string());
+    }
+    None
 }

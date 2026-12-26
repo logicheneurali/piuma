@@ -12,6 +12,26 @@ use crate::style::*;
 /// delete) over the delete-all button; both open a confirmation modal.
 pub(crate) fn layouts_settings(state: &PiumaSetup) -> Element<'_, Message> {
     let pal = palette(&state.config);
+    if !state
+        .compositor
+        .supports(crate::compositor::Feature::Layouts)
+    {
+        return card(
+            pal,
+            column![
+                text("Layouts").size(16).style(muted_text(pal)),
+                text(
+                    "Automatic window layouts are available only on Hyprland. \
+                     Saved layouts are kept and return when running piuma on Hyprland."
+                )
+                .size(BODY)
+                .style(muted_text(pal)),
+            ]
+            .spacing(10)
+            .width(Length::Fill),
+        )
+        .into();
+    }
     let mut list = column![].spacing(10);
     for layout in &state.layouts {
         list = list.push(layout_row(layout, pal));

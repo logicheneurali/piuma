@@ -68,10 +68,14 @@ pub(crate) fn subscription(app: &App) -> Subscription<Message> {
     // The video dim: its idle notification exists only while the tweak
     // is on (disabled = no thread, no wake), its fade frames only while
     // the fade runs.
-    let dim_idle = panel
-        .config
-        .video_dim()
-        .map(|(minutes, _)| idle::video_dim_subscription(minutes));
+    let dim_idle = crate::compositor::supports(crate::compositor::Feature::VideoDim)
+        .then(|| {
+            panel
+                .config
+                .video_dim()
+                .map(|(minutes, _)| idle::video_dim_subscription(minutes))
+        })
+        .flatten();
     let dim_frames = video_dim::fading(panel)
         .then(|| time::every(video_dim::FRAME).map(|_| Message::VideoDimFrame));
     Subscription::batch(

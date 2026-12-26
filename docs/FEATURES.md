@@ -2,6 +2,29 @@
 
 [← Back to the README](../README.md)
 
+## Compositors: Hyprland and Niri
+
+Piuma detects the running compositor at startup (`HYPRLAND_INSTANCE_SIGNATURE`,
+`NIRI_SOCKET`, `XDG_CURRENT_DESKTOP`). On **Niri** the bar reads outputs,
+workspaces and windows from Niri's IPC (`$NIRI_SOCKET`), so panel placement,
+wallpaper, screen corners, popups, tray, notifications, media, system sensors,
+the `window`/`workspace`/`workspace_dots`/`taskbar` sensors (focus, close,
+float, move-to-workspace and workspace clicks via IPC actions), the power
+menu's Log out via Niri's `Quit` action, the screensaver
+(`ext-idle-notify-v1` + `ext-session-lock-v1`) and the *glass* tweak
+(`ext-background-effect-v1`) work. The Hyprland-only features are disabled
+with their config kept untouched:
+
+- runtime tweaks `dynamic_gaps`, `shadows`, `borders`, `cursor`, the window
+  menu, video dim and sticky/pinned windows;
+- the keyboard sensor, the `layout` sensor and automatic window layouts;
+- the focused-fullscreen check for screensaver/tooltip, cursor queries for
+  the tooltip, and the Hyprland Qt environment bridge.
+
+`piuma-setup` disables the same cards and hides the `keyboard`/`layout` source
+types on Niri, keeping every value in `piuma.json`: switching back to Hyprland
+restores them without editing the config.
+
 ## Wallpaper
 
 `panel.wallpaper` draws the desktop background in-process. `mode` is
@@ -106,7 +129,9 @@ Sensor `type` values follow a naming convention by category:
 - **`temp_`** – temperature: `temp_cpu`, `temp_gpu`
 - **no prefix** – not numeric: `net_state`, `uptime`, `clock`, `window`,
   `workspace`, `workspace_dots`, `command`, `env_var`, `static_text` (Text/Icon),
-  `volume_meter`, `media`, `tray`, `notifications`, `taskbar`, `layout`,
+  `volume_meter`, `media`, `tray`, `notifications`, `taskbar` (`show_titles`
+  adds the window title or app id beside each icon: max 25 chars, shortened
+  to fit the space, all slots equal width), `layout`,
   `lock`, `caffeine`, `power`, `theme`, `dashboard`, `wifi`
 
 The old names (`ProcCpu`, `NvidiaGpu`, `ProcMem`, `ProcDisk`, `Audio`,
@@ -140,6 +165,12 @@ save writes the new names into `piuma.json`.
   warps, window menu, screensaver, video dim); every toggle is written
   back to `piuma.json` and applied at once, and the menu stays open while
   you flip several
+- **Wi-Fi menu sensor**: clicking a `wifi` source scans and lists the
+  visible networks with NetworkManager (`nmcli`) — connected first, then
+  by signal, with saved profiles marked; saved or open networks connect
+  directly, protected ones ask for a masked password (Enter connects, Esc
+  cancels, wheel/arrows scroll). Without NetworkManager the popup says so;
+  iwd remains a read-only fallback for the sensor itself.
 - **Hover Effects**: The background, text and border cross-fade into
   their hover colours over 240 ms instead of snapping — every `*_hover`
   key shows, `border_color_hover` and `border_width_hover` included, and

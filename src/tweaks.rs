@@ -1,7 +1,10 @@
 //! Session tweaks that patch Hyprland at runtime (the setup's Tweaks
 //! tab). Every tweak is optional and absent costs nothing: the tick
-//! skips the whole module when the block is off.
+//! skips the whole module when the block is off, and on non-Hyprland
+//! compositors the hyprctl-backed tweaks are disabled while their config
+//! is kept.
 
+use crate::compositor::{self, Compositor, Feature};
 use crate::config;
 use crate::windows::WinRow;
 use std::sync::Mutex;
@@ -67,6 +70,29 @@ impl Tweak {
             Tweak::VideoDim => "Video dim",
         }
     }
+
+    /// Whether this tweak works on `compositor`: glass and the screensaver
+    /// ride Wayland protocols Niri supports; the hyprctl patches and the
+    /// event-socket window menu do not.
+    pub fn supported_by(self, compositor: Compositor) -> bool {
+        match self {
+            Tweak::Glass | Tweak::Screensaver => true,
+            Tweak::Borders | Tweak::Shadows | Tweak::DynamicGaps | Tweak::Cursor => {
+                compositor.supports(Feature::Tweaks)
+            }
+            Tweak::WindowMenu => compositor.supports(Feature::WindowMenu),
+            Tweak::VideoDim => compositor.supports(Feature::VideoDim),
+        }
+    }
+}
+
+/// The tweaks available on the running compositor, in menu order.
+pub fn available() -> Vec<Tweak> {
+    let compositor = compositor::detect();
+    Tweak::ALL
+        .into_iter()
+        .filter(|tweak| tweak.supported_by(compositor))
+        .collect()
 }
 
 /// Whether `tweak` is on. An absent block is off, exactly like the tick
@@ -154,6 +180,9 @@ static STATE: Mutex<State> = Mutex::new(State {
 /// One pass from the bar: every enabled tweak is applied, every disabled
 /// one puts the user's own Hyprland values back.
 pub fn sync(panel: &config::PanelConfig, clients: Option<&[WinRow]>) {
+    if !compositor::supports(Feature::Tweaks) {
+        return;
+    }
     sync_gaps(panel, clients);
     sync_shadows(panel);
     sync_borders(panel);
@@ -218,6 +247,9 @@ fn window_count(clients: &[WinRow]) -> usize {
 /// tick while the tweak is disabled (a no-op after the first restore)
 /// and on exit.
 pub fn restore() {
+    if !compositor::supports(Feature::Tweaks) {
+        return;
+    }
     restore_gaps();
     restore_shadows();
     restore_borders();
@@ -688,6 +720,7 @@ mod tests {
         css, cursor_lua, enabled, gap_for, gaps_for, gradient_from_hex, gradient_lua, toggle,
         window_count, Tweak,
     };
+    use crate::compositor::Compositor;
     use crate::config;
     use crate::windows::WinRow;
 
@@ -786,6 +819,18 @@ mod tests {
             css([15, 8, 15, 8]),
             "{ top = 15, right = 8, bottom = 15, left = 8 }"
         );
+    }
+
+    /// Niri keeps glass and the screensaver (Wayland protocols) and
+    /// disables every Hyprland-only tweak; Hyprland keeps all of them.
+    #[test]
+    fn tweak_support_matrix() {
+        assert!(Tweak::ALL.iter().all(|t| t.supported_by(Compositor::Hyprland)));
+        for tweak in Tweak::ALL {
+            let expected = matches!(tweak, Tweak::Glass | Tweak::Screensaver);
+            assert_eq!(tweak.supported_by(Compositor::Niri), expected, "{tweak:?}");
+            assert_eq!(tweak.supported_by(Compositor::Unknown), expected, "{tweak:?}");
+        }
     }
 
     /// Every tweak starts off when the config has no `tweaks` block at
